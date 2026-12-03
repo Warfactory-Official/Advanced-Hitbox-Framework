@@ -16,7 +16,7 @@ import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Gun-hold clip selection (TACZ {@code AnimationManager} + {@code AdjustmentYRotModifier}), shared by the rig
@@ -30,6 +30,8 @@ import java.util.WeakHashMap;
 public final class GunPoses {
 
     public static final String EMPTY = "empty";
+    /** Upper-clip suffix: the same pose with the gun on the left shoulder. */
+    public static final String MIRROR = "_mirror";
     private static final float MOVING = 0.05F;
     private static final float YAW_CLAMP = 85.0F;
     private static final double DEG = Math.PI / 180.0;
@@ -47,8 +49,8 @@ public final class GunPoses {
         FIRE, RELOAD
     }
 
-    /** Server: one-shot clip per entity, started at a history key ({@code EntityHistory.broadcastTick}). Server thread. */
-    private static final Map<LivingEntity, Playing> ONCE = new WeakHashMap<>();
+    /** Server: one-shot clip per entity id, started at a history key ({@code EntityHistory.broadcastTick}). Dropped by {@link #forget}. */
+    private static final Map<Integer, Playing> ONCE = new ConcurrentHashMap<>();
 
     private record Playing(ResourceLocation set, String clip, long start) {
     }
@@ -56,9 +58,12 @@ public final class GunPoses {
     private GunPoses() {
     }
 
-    /** Clips of one moment; {@code lower} null => none (lying, KNEEL, or absent from the set). */
+    /**
+     * Clips of one moment; {@code lower} null => none (lying, KNEEL, or absent from the set); {@code mirror} => the
+     * gun is on the left shoulder ({@code *_mirror} upper): standing / crouched left step ({@link AhfStance#shoulder}).
+     */
     public record Selection(ResourceLocation set, @Nullable String lower, @Nullable String upper, boolean lying,
-                            boolean crouch) {
+                            boolean crouch, boolean mirror) {
     }
 
     /** Null => no gun pose: no set for the held item, or sleeping / climbing / swimming / elytra. */
@@ -79,9 +84,15 @@ public final class GunPoses {
         }
         boolean lying = posture == Posture.PRONE && e.getPose() == Pose.SWIMMING;
         if (lying) {
-            String upper = aiming ? moving ? "lie_move" : "lie_aim" : sprint || moving ? "lie_move" : "lie";
+            String crawl = "lie_move" + switch (walkDir(e)) {
+                case StanceState.WALK_BACK -> "_back";
+                case StanceState.WALK_LEFT -> "_left";
+                case StanceState.WALK_RIGHT -> "_right";
+                default -> "";
+            };
+            String upper = aiming ? moving ? crawl : "lie_aim" : sprint || moving ? crawl : "lie";
             upper = resolve(set, upper);
-            return upper == null ? null : new Selection(set, null, upper, true, false);
+            return upper == null ? null : new Selection(set, null, upper, true, false, false);
         }
         boolean crouch = e.getPose() == Pose.CROUCHING;
         String lower;
@@ -99,7 +110,11 @@ public final class GunPoses {
         String upper = aiming ? crouch ? "crouch_aim_upper" : "aim_upper"
                 : sprint || moving ? crouch ? "crouch_walk_upper" : sprint ? "run_upper" : "walk_upper"
                 : crouch ? "crouch_upper" : "hold_upper";
-        return new Selection(set, lower == null ? null : resolve(set, lower), resolve(set, upper), false, crouch);
+        String shown = resolve(set, upper);
+        boolean mirror = !sprint && AhfStance.shoulder(e, 1.0F) > 0.5F && shown != null
+                && PoseLibrary.clip(set, shown + MIRROR) != null;
+        return new Selection(set, lower == null ? null : resolve(set, lower), mirror ? shown + MIRROR : shown, false,
+                crouch, mirror);
     }
 
     /** {@code base} + {@code _back|_left|_right} by {@link StanceState#walkDir} + {@code _lower}. */
@@ -135,6 +150,9 @@ public final class GunPoses {
 
     @Nullable
     static String fallback(String name) {
+        if (name.endsWith(MIRROR)) {
+            return name.substring(0, name.length() - MIRROR.length());
+        }
         return switch (name) {
             case "crouch_walk_upper", "run_upper" -> "walk_upper";
             case "crouch_upper" -> "hold_upper";
@@ -148,6 +166,7 @@ public final class GunPoses {
             case "crouch_walk_lower" -> "crouch_lower";
             case "run_lower" -> "walk_lower";
             case "walk_lower", "crouch_lower", "ride_lower" -> "hold_lower";
+            case "lie_move_back", "lie_move_left", "lie_move_right" -> "lie_move";
             case "lie_move", "lie_aim" -> "lie";
             default -> null;
         };
@@ -159,12 +178,12 @@ public final class GunPoses {
      * on the rig.
      */
     public static boolean phased(String clip) {
-        return clip.contains("walk") || clip.startsWith("run") || clip.equals("lie_move");
+        return clip.contains("walk") || clip.startsWith("run") || clip.startsWith("lie_move");
     }
 
     /** Clip time, ticks, of a phased clip at walk position {@code walkPos}. */
     public static double phaseTicks(PoseClip clip, double walkPos) {
-        double f = walkPos / STRIDE;
+        double f = walkPos / STRIDE * clip.strideRate;
         f -= Math.floor(f);
         int from = clip.looped ? clip.returnTick : 0;
         return from + f * (clip.endTick - from + 1);
@@ -176,7 +195,7 @@ public final class GunPoses {
         String crouch = sel.crouch() ? "crouch_" : "";
         return resolve(sel.set(), switch (kind) {
             case FIRE -> sel.lying() ? aiming ? "lie_aim_fire" : "lie_normal_fire"
-                    : crouch + (aiming ? "aim_fire_upper" : "normal_fire_upper");
+                    : crouch + (aiming ? "aim_fire_upper" : "normal_fire_upper") + (sel.mirror() ? MIRROR : "");
             case RELOAD -> sel.lying() ? "lie_reload" : crouch + "reload_upper";
         });
     }
@@ -196,11 +215,15 @@ public final class GunPoses {
         if (clip == null) {
             return;
         }
-        Playing cur = ONCE.get(e);
+        Playing cur = ONCE.get(e.getId());
         if (cur != null && cur.set.equals(sel.set()) && cur.clip.equals(name) && now - cur.start <= clip.stopTick) {
             return;
         }
-        ONCE.put(e, new Playing(sel.set(), name, now));
+        ONCE.put(e.getId(), new Playing(sel.set(), name, now));
+    }
+
+    public static void forget(LivingEntity e) {
+        ONCE.remove(e.getId());
     }
 
     /**
@@ -208,14 +231,14 @@ public final class GunPoses {
      * ({@link PoseClip#fadeTicks}) as the render.
      */
     public static void applyOnce(LivingEntity e, double[][] bones) {
-        Playing cur = e.level() instanceof ServerLevel ? ONCE.get(e) : null;
+        Playing cur = e.level() instanceof ServerLevel ? ONCE.get(e.getId()) : null;
         if (cur == null) {
             return;
         }
         PoseClip c = PoseLibrary.clip(cur.set, cur.clip);
         long t = EntityHistory.broadcastTick((ServerLevel) e.level()) - cur.start;
         if (c == null || t > c.stopTick) {
-            ONCE.remove(e);
+            ONCE.remove(e.getId());
             return;
         }
         float w = PoseClip.fadeIn(t, c.fadeTicks);

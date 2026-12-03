@@ -21,9 +21,9 @@ final class StanceClips {
     static final String PATH = "/assets/ahf/player_animator/stance.json";
     /** DOWNED, absolute every bone (MineAssault {@code tools/ma.py tp-pose}, STALKER kneel-wounded). */
     static final String DOWNED_PATH = "/assets/ahf/player_animator/downed.json";
-    /** Climbable, absolute every bone (Mixamo ladder climb, in place). */
+    /** Climbable, absolute every bone (MineAssault {@code tools/ma.py a3-pose}: Arma 3 ladder climb, in place). */
     static final String LADDER_PATH = "/assets/ahf/player_animator/ladder.json";
-    /** Posture transitions {@code <from>_to_<to>}, absolute every bone (STALKER / Mixamo). */
+    /** Posture transitions {@code <from>_to_<to>}, absolute every bone (Arma 3 stand / kneel / prone moves; downed pairs STALKER). */
     static final String TRANSITIONS_PATH = "/assets/ahf/player_animator/transitions.json";
     static final PoseClip STAND_LOW, STAND_MID, STEP, KNEEL_LOW, KNEEL, KNEEL_HIGH, KNEEL_STEP, PRONE_HIGH, PRONE_SIDE,
             PRONE_ROLL, DOWNED_IDLE, CLIMB;
