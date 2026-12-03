@@ -26,6 +26,7 @@ final class StanceSync implements AttachmentSyncHandler<StanceState> {
             s.apply(u);
             s.bodyYawO = s.bodyYaw;
             s.lean = s.leanO = s.effective().leans() ? s.leanTarget : 0.0F;
+            s.settleShoulder();
             s.height = s.heightO = s.effectiveLevel();
             s.sideAmount = s.sideAmountO = s.effectiveSide();
             return s;

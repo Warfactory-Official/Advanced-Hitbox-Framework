@@ -46,8 +46,9 @@ public final class PhasedClip implements IAnimation {
             return value;
         }
         if (ch == PoseClip.BEND_AXIS) {
-            return new Vec3f(clip.valueAt(bone, ch, t, value.getX()), clip.valueAt(bone, ch + 1, t, value.getY()),
-                    value.getZ());
+            float[] bend = {value.getX(), value.getY()};
+            clip.bendAt(bone, t, bend);
+            return new Vec3f(bend[0], bend[1], value.getZ());
         }
         return new Vec3f(clip.valueAt(bone, ch, t, value.getX()), clip.valueAt(bone, ch + 1, t, value.getY()),
                 clip.valueAt(bone, ch + 2, t, value.getZ()));

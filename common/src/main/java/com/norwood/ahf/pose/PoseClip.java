@@ -41,6 +41,8 @@ public final class PoseClip {
     public final int returnTick;
     /** One-shot fade-in, ticks: {@code fade_in} (s, divergence), else {@link #FADE_TICKS}. */
     public final int fadeTicks;
+    /** Loop turns per vanilla limb cycle: {@code stride_rate} (default 1). */
+    public double strideRate = 1.0;
     /** [bone][channel], null = channel not animated (incoming value kept). */
     final Track[][] tracks = new Track[BONES.length][CHANNELS];
     /** Rest frame (tick 0, delta 0) per bone x channel; NaN = not animated. */
@@ -104,6 +106,9 @@ public final class PoseClip {
         }
         int fade = node.has("fade_in") ? Math.max(1, Math.round(node.get("fade_in").getAsFloat() * 20)) : FADE_TICKS;
         PoseClip c = new PoseClip(name.toLowerCase(Locale.ENGLISH), end, looped, ret, fade);
+        if (node.has("stride_rate")) {
+            c.strideRate = node.get("stride_rate").getAsDouble();
+        }
         if (read) {
             for (Map.Entry<String, JsonElement> b : node.getAsJsonObject("bones").entrySet()) {
                 if (b.getKey().endsWith("_bend")) {
@@ -265,11 +270,15 @@ public final class PoseClip {
     public void applyAt(int bone, double t, double[] v) {
         int tick = (int) Math.floor(t);
         float delta = (float) (t - tick);
-        for (int ch = 0; ch < CHANNELS; ch++) {
+        for (int ch = 0; ch < BEND_AXIS; ch++) {
             if (tracks[bone][ch] != null) {
                 v[ch] = value(bone, ch, tick, delta, true, (float) v[ch]);
             }
         }
+        float[] bend = {(float) v[BEND_AXIS], (float) v[BEND]};
+        bendAt(bone, t, bend);
+        v[BEND_AXIS] = bend[0];
+        v[BEND] = bend[1];
     }
 
     /** One channel at clip time {@code t} ticks; {@code current} when not animated. */
@@ -303,7 +312,51 @@ public final class PoseClip {
         }
         boolean angle = ch >= 3;
         float in = angle ? clampToRadian(current) : current;
-        float def = angle ? 0 : DEFAULT_POS[bone][ch];
+        Key[] span = span(t, ch, bone, tick, loopStarted, in);
+        float v = interpolate(span[0], span[1], tick, delta);
+        return angle ? clampToRadian(v) : v;
+    }
+
+    /**
+     * {@link #value} of {@link #BEND_AXIS} ({@code io[0]}) + {@link #BEND} ({@code io[1]}) lerped as the swing vector
+     * (bend cos axis, bend sin axis), out form ((a, x) == (-a, x + pi)) nearest the PA axis. PA lerps them apart =>
+     * keys in opposite forms or a turning axis collapse the bend through 0 while the axis sweeps (walk chest + head
+     * flick per stride).
+     */
+    public void bendAt(int bone, double t, float[] io) {
+        int tick = (int) Math.floor(t);
+        float delta = (float) (t - tick);
+        Track ta = tracks[bone][BEND_AXIS], tb = tracks[bone][BEND];
+        float axis = value(bone, BEND_AXIS, tick, delta, true, io[0]);
+        float bend = value(bone, BEND, tick, delta, true, io[1]);
+        if (ta != null && tb != null) {
+            Key[] a = span(ta, BEND_AXIS, bone, tick, true, clampToRadian(io[0]));
+            Key[] b = span(tb, BEND, bone, tick, true, clampToRadian(io[1]));
+            if (a[0].tick == b[0].tick && a[1].tick == b[1].tick && a[0].tick != a[1].tick) {
+                float f = (interpolate(b[0], b[1], tick, delta) - b[0].value) / (b[1].value - b[0].value);
+                if (!Float.isFinite(f)) {
+                    f = (interpolate(a[0], a[1], tick, delta) - a[0].value) / (a[1].value - a[0].value);
+                }
+                if (Float.isFinite(f)) {
+                    double x = (1 - f) * b[0].value * Math.cos(a[0].value) + f * b[1].value * Math.cos(a[1].value);
+                    double z = (1 - f) * b[0].value * Math.sin(a[0].value) + f * b[1].value * Math.sin(a[1].value);
+                    float ax = (float) Math.atan2(z, x), bn = (float) Math.hypot(x, z);
+                    if (Math.abs(clampToRadian(ax - axis)) > Math.PI / 2) {
+                        ax += (float) Math.PI;
+                        bn = -bn;
+                    }
+                    axis = clampToRadian(ax);
+                    bend = clampToRadian(bn);
+                }
+            }
+        }
+        io[0] = axis;
+        io[1] = bend;
+    }
+
+    /** PA before / after keys of {@code t} ({@code in} = incoming value, angle-clamped). */
+    private Key[] span(Track t, int ch, int bone, int tick, boolean loopStarted, float in) {
+        float def = ch >= 3 ? 0 : DEFAULT_POS[bone][ch];
         int pos = t.findAtTick(tick);
         Key before = before(t, pos, tick, in, def);
         if (loopStarted && before.tick < returnTick) {
@@ -313,8 +366,7 @@ public final class PoseClip {
         if (looped && after.tick > endTick) {
             after = after(t, t.findAtTick(returnTick - 1), tick, in, def);
         }
-        float v = interpolate(before, after, tick, delta);
-        return angle ? clampToRadian(v) : v;
+        return new Key[]{before, after};
     }
 
     /** PA advances a looped player {@code currentTick > endTick => returnTick}. */

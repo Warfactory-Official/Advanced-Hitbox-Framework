@@ -20,6 +20,8 @@ public final class AhfHooks {
     @SuppressWarnings("unchecked")
     private static volatile Predicate<ItemStack>[] heldGun = new Predicate[0];
     @SuppressWarnings("unchecked")
+    private static volatile Predicate<ItemStack>[] rightShoulder = new Predicate[0];
+    @SuppressWarnings("unchecked")
     private static volatile Predicate<Entity>[] envelopeTarget = new Predicate[0];
     private static volatile AimProvider[] gunAimProgress = new AimProvider[0];
     @SuppressWarnings("unchecked")
@@ -34,6 +36,20 @@ public final class AhfHooks {
     /** Any registered predicate true => gun. */
     public static synchronized void addHeldGun(Predicate<ItemStack> predicate) {
         heldGun = append(heldGun, predicate);
+    }
+
+    /** Any registered predicate true => held item never swaps shoulder. */
+    public static synchronized void addRightShoulderOnly(Predicate<ItemStack> predicate) {
+        rightShoulder = append(rightShoulder, predicate);
+    }
+
+    public static boolean rightShoulderOnly(ItemStack stack) {
+        for (Predicate<ItemStack> p : rightShoulder) {
+            if (p.test(stack)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Any registered predicate true => envelope target. Players always are. */

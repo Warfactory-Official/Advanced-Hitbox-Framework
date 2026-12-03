@@ -43,6 +43,27 @@ class PoseClipTest {
         matches(rifle());
     }
 
+    /** Rifle walk chest keys (4.24, 83.9) -> (-3.9, -41) deg: one swing ~3.6 deg apart, opposite forms. */
+    @Test
+    void bendLerpsAsSwingVector() {
+        PoseClip c = PoseClip.parseFile(JsonParser.parseString("""
+                {"format_version": "1.8.0", "animations": {"walk": {"loop": true, "animation_length": 0.2, "bones": {
+                  "torso_bend": {"rotation": {"0.0": {"vector": [4.24, 83.9, 0], "lerp_mode": "LINEAR"},
+                    "0.1": {"vector": [-3.9, -41, 0], "lerp_mode": "LINEAR"}}}}}}}""").getAsJsonObject())
+                .get("walk");
+        float[] mid = {0, 0};
+        c.bendAt(PoseClip.BODY, 1.0, mid);
+        double rad = Math.toRadians(1);
+        double x = (4.24 * Math.cos(83.9 * rad) - 3.9 * Math.cos(-41 * rad)) / 2;
+        double z = (4.24 * Math.sin(83.9 * rad) - 3.9 * Math.sin(-41 * rad)) / 2;
+        assertEquals(Math.hypot(x, z), Math.abs(Math.toDegrees(mid[1])), 1e-3);
+        assertEquals(0.17, Math.toDegrees(c.valueAt(PoseClip.BODY, PoseClip.BEND, 1.0, 0)), 1e-3, "PA lerp collapses");
+        float[] key = {0, 0};
+        c.bendAt(PoseClip.BODY, 0.0, key);
+        assertEquals(4.24, Math.toDegrees(key[1]), 1e-3);
+        assertEquals(83.9, Math.toDegrees(key[0]), 1e-3);
+    }
+
     private static void matches(JsonObject root) {
         Map<String, PoseClip> mine = PoseClip.parseFile(root);
         List<KeyframeAnimation> theirs = GeckoLibSerializer.serialize(root);

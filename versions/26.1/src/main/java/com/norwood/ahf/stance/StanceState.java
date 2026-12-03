@@ -61,6 +61,9 @@ public final class StanceState {
 
     float lean;
     float leanO;
+    /** Gun shoulder, 0 right .. 1 left: eased toward a left step ({@link #SHOULDER_RATE}). */
+    float shoulder;
+    float shoulderO;
     /** {@code AhfStance.drawnEye} at (game time, partial tick). */
     long eyeTime = Long.MIN_VALUE;
     float eyePt;
@@ -228,6 +231,23 @@ public final class StanceState {
         return leanTarget;
     }
 
+    /** Shoulder swap per tick: 8 ticks = 0.4 s. */
+    static final float SHOULDER_RATE = 0.125F;
+
+    /** Left step: the gun goes to the left shoulder; lean never. */
+    boolean leftTarget(Posture eff) {
+        return (eff == Posture.STAND || eff == Posture.KNEEL) && side < 0;
+    }
+
+    /** Settled shoulder for the current targets (first sync). */
+    void settleShoulder() {
+        shoulder = shoulderO = leftTarget(effective()) ? 1.0F : 0.0F;
+    }
+
+    public float shoulder(float partialTick) {
+        return Mth.lerp(partialTick, shoulderO, shoulder);
+    }
+
     public float lean(float partialTick) {
         return Mth.lerp(partialTick, leanO, lean);
     }
@@ -369,6 +389,7 @@ public final class StanceState {
         downed = false;
         crawl = false;
         lean = leanO = 0.0F;
+        shoulder = shoulderO = 0.0F;
         height = heightO = sideAmount = sideAmountO = 0.0F;
         shown = from = Posture.STAND;
         blend = blendO = 1.0F;
@@ -385,6 +406,8 @@ public final class StanceState {
         float leanTo = eff.leans() ? leanTarget : 0.0F;
         leanO = lean;
         lean = approach(lean, leanTo, leanRate);
+        shoulderO = shoulder;
+        shoulder = approach(shoulder, leftTarget(eff) ? 1.0F : 0.0F, SHOULDER_RATE);
         heightO = height;
         sideAmountO = sideAmount;
         blendO = blend;

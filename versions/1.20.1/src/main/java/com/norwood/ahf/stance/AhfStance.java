@@ -1,5 +1,6 @@
 package com.norwood.ahf.stance;
 
+import com.norwood.ahf.hook.AhfHooks;
 import com.norwood.ahf.pose.GunPoses;
 import com.norwood.ahf.rig.HumanoidRig;
 import net.minecraft.server.level.ServerPlayer;
@@ -59,6 +60,12 @@ public final class AhfStance {
     public static Posture posture(Player p) {
         StanceState s = get(p);
         return s == null ? Posture.STAND : s.effective();
+    }
+
+    /** Gun shoulder, 0 right .. 1 left (left step, eased 0.4 s); 0: no stance / {@link AhfHooks#rightShoulderOnly}. */
+    public static float shoulder(LivingEntity e, float partialTick) {
+        StanceState s = e instanceof Player p ? get(p) : null;
+        return s == null || AhfHooks.rightShoulderOnly(e.getMainHandItem()) ? 0.0F : s.shoulder(partialTick);
     }
 
     /** Effective level; 0 without a stance. */
