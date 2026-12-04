@@ -19,7 +19,7 @@ fun org.gradle.api.artifacts.repositories.MavenArtifactRepository.warfactoryCred
     }
 }
 
-group = "com.norwood"
+group = "com.wf.ahf"
 version = "1.0.10"
 
 prism {
@@ -90,7 +90,7 @@ prism {
                     publications {
                         create<MavenPublication>("mavenJava") {
                             from(components["java"])
-                            groupId = "com.norwood"
+                            groupId = "com.wf.ahf"
                             artifactId = "ahf-1.20.1-forge"
                             version = "1.0.10-SNAPSHOT"
                         }
@@ -164,7 +164,7 @@ prism {
                     publications {
                         create<MavenPublication>("mavenJava") {
                             from(components["java"])
-                            groupId = "com.norwood"
+                            groupId = "com.wf.ahf"
                             artifactId = "ahf-1.21.1-neoforge"
                             version = "1.0.10-SNAPSHOT"
                         }
@@ -236,7 +236,7 @@ prism {
                     publications {
                         create<MavenPublication>("mavenJava") {
                             from(components["java"])
-                            groupId = "com.norwood"
+                            groupId = "com.wf.ahf"
                             artifactId = "ahf-26.1-neoforge"
                             version = "1.0.10-SNAPSHOT"
                         }
