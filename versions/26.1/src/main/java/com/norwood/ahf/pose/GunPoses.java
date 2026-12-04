@@ -51,6 +51,8 @@ public final class GunPoses {
 
     /** Server: one-shot clip per entity id, started at a history key ({@code EntityHistory.broadcastTick}). Dropped by {@link #forget}. */
     private static final Map<Integer, Playing> ONCE = new ConcurrentHashMap<>();
+    /** Client: one-shot clip per entity id, started at the level game time. Separate: integrated server shares ids. */
+    private static final Map<Integer, Playing> CLIENT_ONCE = new ConcurrentHashMap<>();
 
     private record Playing(Identifier set, String clip, long start) {
     }
@@ -201,44 +203,50 @@ public final class GunPoses {
     }
 
     /**
-     * Server: {@code kind} starts on {@code e}'s rig now; the same clip still playing => ignored (TACZ), another =>
-     * replaced (reload over a fire kick). The render does the same at view time.
+     * {@code kind} starts on {@code e} now (server: rig; client: render, {@code RenderPose}); the same clip still
+     * playing => ignored (TACZ), another => replaced (reload over a fire kick).
      */
     public static void playOnce(LivingEntity e, Once kind) {
-        if (!(e.level() instanceof ServerLevel level)) {
-            return;
-        }
-        long now = EntityHistory.broadcastTick(level);
+        boolean client = e.level().isClientSide();
+        long now = client ? e.level().getGameTime() : EntityHistory.broadcastTick((ServerLevel) e.level());
+        Map<Integer, Playing> once = client ? CLIENT_ONCE : ONCE;
         Selection sel = select(e, Math.min(walkSpeed(e), 1.0F));
         String name = sel == null ? null : onceClip(sel, AhfHooks.gunAimProgress(e) > 0.0F, kind);
         PoseClip clip = name == null ? null : PoseLibrary.clip(sel.set(), name);
         if (clip == null) {
             return;
         }
-        Playing cur = ONCE.get(e.getId());
+        Playing cur = once.get(e.getId());
         if (cur != null && cur.set.equals(sel.set()) && cur.clip.equals(name) && now - cur.start <= clip.stopTick) {
             return;
         }
-        ONCE.put(e.getId(), new Playing(sel.set(), name, now));
+        once.put(e.getId(), new Playing(sel.set(), name, now));
     }
 
     public static void forget(LivingEntity e) {
-        ONCE.remove(e.getId());
+        (e.level().isClientSide() ? CLIENT_ONCE : ONCE).remove(e.getId());
+    }
+
+    /** {@link #applyOnce(LivingEntity, double[][], float)} at the end of the tick. */
+    public static void applyOnce(LivingEntity e, double[][] bones) {
+        applyOnce(e, bones, 1.0F);
     }
 
     /**
-     * Server rig: the playing one-shot over {@code bones} ({@link PoseClip#BONES} order), faded in
-     * ({@link PoseClip#fadeTicks}) as the render.
+     * The playing one-shot over {@code bones} ({@link PoseClip#BONES} order), faded in ({@link PoseClip#fadeTicks});
+     * {@code pt}: render partial tick (client; the server rig ticks whole).
      */
-    public static void applyOnce(LivingEntity e, double[][] bones) {
-        Playing cur = e.level() instanceof ServerLevel ? ONCE.get(e.getId()) : null;
+    public static void applyOnce(LivingEntity e, double[][] bones, float pt) {
+        boolean client = e.level().isClientSide();
+        Playing cur = (client ? CLIENT_ONCE : ONCE).get(e.getId());
         if (cur == null) {
             return;
         }
         PoseClip c = PoseLibrary.clip(cur.set, cur.clip);
-        long t = EntityHistory.broadcastTick((ServerLevel) e.level()) - cur.start;
+        double t = client ? e.level().getGameTime() + pt - cur.start
+                : EntityHistory.broadcastTick((ServerLevel) e.level()) - cur.start;
         if (c == null || t > c.stopTick) {
-            ONCE.remove(e.getId());
+            (client ? CLIENT_ONCE : ONCE).remove(e.getId());
             return;
         }
         float w = PoseClip.fadeIn(t, c.fadeTicks);

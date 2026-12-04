@@ -95,7 +95,7 @@ public final class BodyRenderer {
         }
     }
 
-    private static boolean bends(PlayerModel<?> model, float[] out) {
+    public static boolean bends(PlayerModel<?> model, float[] out) {
         if (model == poseModel) {
             System.arraycopy(POSE_BEND, 0, out, 0, POSE_BEND.length);
             return true;

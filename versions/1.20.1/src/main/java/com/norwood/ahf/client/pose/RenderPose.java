@@ -3,22 +3,32 @@ package com.norwood.ahf.client.pose;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.norwood.ahf.client.body.BodyRenderer;
+import com.norwood.ahf.hook.AhfHooks;
 import com.norwood.ahf.pose.GunPoses;
 import com.norwood.ahf.pose.PoseClip;
 import com.norwood.ahf.rig.HumanoidRig;
 import com.norwood.ahf.stance.StancePose;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
+import org.joml.Matrix3d;
+import org.joml.Quaterniond;
+import org.joml.Vector3fc;
+
 import java.util.Arrays;
+import java.util.Map;
+import java.util.Objects;
+import java.util.WeakHashMap;
 
 /**
  * Drawn pose of stance + {@link GunPoses} sets over the vanilla pose, same arithmetic as {@link HumanoidRig}'s
- * server stand-in (layers lower -> upper -> empty -> rotation, then stance). Render thread. Order per draw:
- * {@link #whole} (setupRotations) -> {@link #parts} (setupAnim) -> {@link #item}. No one-shots.
+ * server stand-in (layers lower -> upper -> empty -> one-shot -> rotation, then stance); lower / upper crossfade
+ * {@link PoseClip#FADE_TICKS} when their clip changes. Render thread. Order per draw:
+ * {@link #whole} (setupRotations) -> {@link #parts} (setupAnim) -> {@link #item}.
  */
 public final class RenderPose {
 
@@ -39,25 +49,101 @@ public final class RenderPose {
     private RenderPose() {
     }
 
+    /** Crossfade of one clip layer ({@link #LOWER}, {@link #UPPER}): current clip, the one left behind, fade clock. */
+    private static final class Fade {
+        ResourceLocation set, fromSet;
+        String name, from;
+        double start = Double.NEGATIVE_INFINITY;
+    }
+
+    private static final int LOWER = 0, UPPER = 1;
+    private static final Map<LivingEntity, Fade[]> FADES = new WeakHashMap<>();
+    private static Fade[] fades;
+    private static double now;
+
     private static boolean frame(LivingEntity e, float pt) {
         if (e != entity || pt != partialTick || e.tickCount != tick) {
             entity = e;
             partialTick = pt;
             tick = e.tickCount;
+            now = e.tickCount + pt;
             stance = StancePose.of(e, pt);
             sel = GunPoses.select(e, Math.min(e.walkAnimation.speed(pt), 1.0F));
+            fades = FADES.computeIfAbsent(e, k -> new Fade[]{new Fade(), new Fade()});
+            track(fades[LOWER], sel == null ? null : sel.set(), sel == null ? null : sel.lower());
+            track(fades[UPPER], sel == null ? null : sel.set(), sel == null ? null : sel.upper());
             wholeDone = false;
         }
-        return stance != null || sel != null;
+        return stance != null || sel != null || fading(fades[LOWER]) || fading(fades[UPPER]);
+    }
+
+    private static void track(Fade l, ResourceLocation set, String name) {
+        if (!Objects.equals(l.set, set) || !Objects.equals(l.name, name)) {
+            l.fromSet = l.set;
+            l.from = l.name;
+            l.set = set;
+            l.name = name;
+            l.start = now;
+        }
+    }
+
+    private static boolean fading(Fade l) {
+        return now - l.start < PoseClip.FADE_TICKS;
+    }
+
+    private static final double[][] FROM = new double[PoseClip.BONES.length][CH];
+    private static final double[][] TO = new double[PoseClip.BONES.length][CH];
+
+    /** {@code l}'s clip over {@code v}, faded in from the clip it replaced (or from the incoming pose). */
+    private static void layer(Fade l, double[][] v, double walk) {
+        if (!fading(l)) {
+            HumanoidRig.layer(l.set, l.name, v, walk);
+            return;
+        }
+        for (int b = 0; b < v.length; b++) {
+            System.arraycopy(v[b], 0, FROM[b], 0, CH);
+            System.arraycopy(v[b], 0, TO[b], 0, CH);
+        }
+        HumanoidRig.layer(l.fromSet, l.from, FROM, walk);
+        HumanoidRig.layer(l.set, l.name, TO, walk);
+        double w = PoseClip.fadeIn(now - l.start, PoseClip.FADE_TICKS);
+        for (int b = 0; b < v.length; b++) {
+            mix(FROM[b], TO[b], w);
+            System.arraycopy(TO[b], 0, v[b], 0, CH);
+        }
+    }
+
+    /** {@code to = from + (to - from) * t}: positions + bend linear, ZYX rotation slerped. */
+    private static void mix(double[] from, double[] to, double t) {
+        for (int ch : new int[]{0, 1, 2, PoseClip.BEND_AXIS, PoseClip.BEND}) {
+            to[ch] = from[ch] + (to[ch] - from[ch]) * t;
+        }
+        Matrix3d m = new Matrix3d().set(new Quaterniond().rotationZYX(from[5], from[4], from[3])
+                .slerp(new Quaterniond().rotationZYX(to[5], to[4], to[3]), t));
+        to[3] = Math.atan2(m.m12, m.m22);
+        to[4] = Math.asin(Math.max(-1.0, Math.min(1.0, -m.m02)));
+        to[5] = Math.atan2(m.m01, m.m00);
     }
 
     private static void layers(double[][] v, boolean bones) {
         LivingEntity e = entity;
+        if (sel != null || fading(fades[LOWER]) || fading(fades[UPPER])) {
+            double walk = e.walkAnimation.position(partialTick);
+            layer(fades[LOWER], v, walk);
+            layer(fades[UPPER], v, walk);
+        }
         if (sel != null) {
             double walk = e.walkAnimation.position(partialTick);
-            HumanoidRig.layer(sel.set(), sel.lower(), v, walk);
-            HumanoidRig.layer(sel.set(), sel.upper(), v, walk);
             HumanoidRig.layer(sel.set(), GunPoses.EMPTY, v, walk);
+            GunPoses.applyOnce(e, v, partialTick);
+            Vector3fc offset = AhfHooks.itemOffset(e);
+            if (offset != null) {
+                for (int item = PoseClip.RIGHT_ITEM; item <= PoseClip.LEFT_ITEM; item++) {
+                    v[item][0] += offset.x() * 16.0;
+                    v[item][1] += offset.y() * 16.0;
+                    v[item][2] += offset.z() * 16.0;
+                }
+            }
             double lie = GunPoses.lie(e, partialTick);
             if (bones) {
                 for (int b = 0; b < PoseClip.BODY; b++) {

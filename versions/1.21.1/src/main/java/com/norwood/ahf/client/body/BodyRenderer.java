@@ -95,7 +95,8 @@ public final class BodyRenderer {
         }
     }
 
-    private static boolean bends(PlayerModel<?> model, float[] out) {
+    /** {@code out[slot * 2] = axis, out[slot * 2 + 1] = angle} of {@code model}'s current draw; false => none. */
+    public static boolean bends(PlayerModel<?> model, float[] out) {
         if (model == poseModel) {
             System.arraycopy(POSE_BEND, 0, out, 0, POSE_BEND.length);
             return true;

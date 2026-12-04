@@ -6,8 +6,10 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -26,6 +28,7 @@ public final class AhfHooks {
     private static volatile AimProvider[] gunAimProgress = new AimProvider[0];
     @SuppressWarnings("unchecked")
     private static volatile Function<LivingEntity, ResourceLocation>[] poseSet = new Function[0];
+    private static volatile Function<LivingEntity, Vector3fc>[] itemOffset = new Function[0];
     private static volatile HandTargets[] handTargets = new HandTargets[0];
     private static volatile HeldOutline[] heldOutline = new HeldOutline[0];
     private static volatile RigPose[] rigPose = new RigPose[0];
@@ -74,6 +77,24 @@ public final class AhfHooks {
      */
     public static synchronized void addPoseSet(Function<LivingEntity, ResourceLocation> provider) {
         poseSet = append(poseSet, provider);
+    }
+
+    /**
+     * Held-item offset, blocks, added to the {@code right_item} / {@code left_item} channels while a pose set poses
+     * {@code e}. First non-null answer wins.
+     */
+    public static synchronized void addItemOffset(Function<LivingEntity, Vector3fc> provider) {
+        itemOffset = append(itemOffset, provider);
+    }
+
+    public static @Nullable Vector3fc itemOffset(LivingEntity e) {
+        for (Function<LivingEntity, Vector3fc> f : itemOffset) {
+            Vector3fc v = f.apply(e);
+            if (v != null) {
+                return v;
+            }
+        }
+        return null;
     }
 
     public static ResourceLocation poseSet(LivingEntity e) {
