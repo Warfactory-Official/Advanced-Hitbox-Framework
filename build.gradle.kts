@@ -44,7 +44,6 @@ prism {
                 annotationProcessor("io.github.llamalad7:mixinextras-common:0.4.1")
                 jarJar("io.github.llamalad7:mixinextras-forge:0.4.1")
                 configuration("testImplementation", "org.junit.jupiter:junit-jupiter:5.11.3")
-                configuration("testImplementation", "dev.kosmx.player-anim:player-animation-lib-forge:1.0.2-rc1+1.20")
                 configuration("testRuntimeOnly", "org.junit.platform:junit-platform-launcher:1.11.3")
             }
             rawProject {
@@ -115,7 +114,6 @@ prism {
             dependencies {
                 compileOnly("dev.kosmx.player-anim:player-animation-lib-forge:2.0.4+1.21.1")
                 configuration("testImplementation", "org.junit.jupiter:junit-jupiter:5.11.3")
-                configuration("testImplementation", "dev.kosmx.player-anim:player-animation-lib-forge:2.0.4+1.21.1")
                 configuration("testRuntimeOnly", "org.junit.platform:junit-platform-launcher:1.11.3")
             }
             rawProject {
@@ -204,6 +202,19 @@ prism {
                 configurations.named(gametest.runtimeClasspathConfigurationName) {
                     extendsFrom(configurations.getByName(main.runtimeClasspathConfigurationName))
                 }
+                repositories {
+                    maven {
+                        name = "WarfactorySnapshots"
+                        url = uri("https://repo.warfactory.co/snapshots")
+                        warfactoryCredentials()
+                        content { includeGroup("com.wf.gemrender") }
+                    }
+                }
+                configurations.all {
+                    resolutionStrategy.cacheChangingModulesFor(0, "seconds")
+                    resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
+                }
+                dependencies.add("compileOnly", "com.wf.gemrender:gemrender-26.1:[0.1.22-SNAPSHOT,1)")
                 val neoForge = extensions.getByType<NeoForgeExtension>()
                 neoForge.addModdingDependenciesTo(gametest)
                 val mod = neoForge.mods.getByName("ahf")

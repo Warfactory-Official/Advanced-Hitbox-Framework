@@ -1,20 +1,16 @@
 package com.norwood.ahf.pose;
 
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Player-animation files as rig data, both sides: posture and gun-hold poses read by {@code HumanoidRig} from the
- * same keyframe JSON the render plays through PlayerAnimator. Sets registered once (mod construction / setup).
+ * Animation GLBs as rig data, both sides: gun-hold poses read by {@code HumanoidRig} and the render.
+ * Sets registered once (mod construction / setup).
  */
 public final class PoseLibrary {
 
@@ -23,17 +19,11 @@ public final class PoseLibrary {
     private PoseLibrary() {
     }
 
-    /** Duplicate id => error. */
-    public static void register(ResourceLocation id, JsonObject file) {
-        Map<String, PoseClip> clips = Map.copyOf(PoseClip.parseFile(file));
+    /** Every animation of an AHF animation GLB; duplicate id => error. */
+    public static void register(ResourceLocation id, InputStream glb) throws IOException {
+        Map<String, PoseClip> clips = Map.copyOf(PoseClip.read(glb));
         if (SETS.putIfAbsent(id, clips) != null) {
             throw new IllegalStateException("pose set " + id + " registered twice");
-        }
-    }
-
-    public static void register(ResourceLocation id, InputStream json) throws IOException {
-        try (InputStreamReader r = new InputStreamReader(json, StandardCharsets.UTF_8)) {
-            register(id, JsonParser.parseReader(r).getAsJsonObject());
         }
     }
 

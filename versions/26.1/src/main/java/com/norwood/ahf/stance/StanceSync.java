@@ -11,19 +11,14 @@ import org.jetbrains.annotations.Nullable;
 /** Delta sync: {@code dirty} fields + body yaw + stamp; the client merges instead of replacing. */
 final class StanceSync implements AttachmentSyncHandler<StanceState> {
 
+    // Every delta goes to the owner too, yaw and walk included. Its live client ignores them (it predicts its own body
+    // yaw and walks its own legs), but a Flashback recording is made from the owner's packets: without them a replay
+    // has no body yaw to show, and the recorded player turns, crouches and peeks relative to a guess.
+
     /** 26.1: FakePlayer connections have no channel => NeoForge's {@code hasChannel} NPEs; never sent. */
     @Override
     public boolean sendToPlayer(IAttachmentHolder holder, ServerPlayer to) {
-        return !(to instanceof FakePlayer) && sends(holder, to);
-    }
-
-    /** Owner predicts its own body yaw and walks its own legs: a yaw/walk-only delta skips it. Initial syncs never run mid-flush. */
-    static boolean sends(IAttachmentHolder holder, ServerPlayer to) {
-        if (holder != to) {
-            return true;
-        }
-        StanceState s = AhfStance.get(to);
-        return s == null || (s.dirty & ~(StanceState.YAW | StanceState.WALK)) != 0;
+        return !(to instanceof FakePlayer);
     }
 
     @Override
@@ -45,6 +40,10 @@ final class StanceSync implements AttachmentSyncHandler<StanceState> {
             return s;
         }
         if (holder instanceof Player p && p.isLocalPlayer()) {
+            // A delta of yaw / walk alone is only ever sent to an owner by a server that syncs it fully.
+            previous.fullFeed |= (u.mask & (StanceState.TARGETS | StanceState.LOCKS)) == 0;
+        }
+        if (holder instanceof Player p && Replay.ownerPredicts(p, previous)) {
             previous.mergeOwner(u);
         } else {
             previous.enqueue(u);

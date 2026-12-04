@@ -42,6 +42,7 @@ public final class BodyRenderer {
     private static BodyMesh slim;
     private static volatile BendSource bendSource = (model, out) -> false;
     private static PlayerModel<?> poseModel;
+    private static boolean poseRigged;
     private static final float[] POSE_BEND = new float[BENDS * 2];
 
     private static final int J = Joint.VALUES.length;
@@ -85,9 +86,10 @@ public final class BodyRenderer {
         bendSource = source;
     }
 
-    /** Bends of {@code model}'s current draw from a {@code RigPose}; arm overrides off. Null model => none. */
-    public static void setPoseBends(PlayerModel<?> model, float[] bends) {
+    /** Bends of {@code model}'s current draw; {@code rigged} (a {@code RigPose}) => arm / leg overrides off. Null model => none. */
+    public static void setPoseBends(PlayerModel<?> model, float[] bends, boolean rigged) {
         poseModel = model;
+        poseRigged = rigged;
         if (model != null) {
             System.arraycopy(bends, 0, POSE_BEND, 0, POSE_BEND.length);
         }
@@ -196,7 +198,7 @@ public final class BodyRenderer {
     public static void pose(HumanoidModel<?> model, PlayerModel<?> wearer, BodyMesh mesh) {
         Arrays.fill(BEND, 0);
         bends(wearer, BEND);
-        boolean posed = wearer == poseModel;
+        boolean posed = wearer == poseModel && poseRigged;
         // Torso: lower half rigid, upper half bent about the cube centre; head + arms follow the upper half.
         transform(model.body, M);
         bent(M, mesh, Joint.BODY, Joint.WAIST, WAIST, U, L);
@@ -293,7 +295,7 @@ public final class BodyRenderer {
 
     public static void handPost(PlayerModel<?> model, boolean slimArms, HumanoidArm side, PoseStack stack) {
         BodyMesh mesh = slimArms ? slim : wide;
-        if (!enabled || mesh == null || AhfBody.bendyLib() || model != poseModel && AhfBody.override(side) != null) {
+        if (!enabled || mesh == null || AhfBody.bendyLib() || !(model == poseModel && poseRigged) && AhfBody.override(side) != null) {
             return;
         }
         Arrays.fill(BEND, 0);

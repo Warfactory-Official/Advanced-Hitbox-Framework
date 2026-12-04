@@ -16,7 +16,7 @@ import java.util.UUID;
 public class StanceSyncGameTest {
 
     @GameTest(templateNamespace = Ahf.MOD_ID, template = "empty")
-    public void aYawOnlyDeltaSkipsTheOwnerOnly(GameTestHelper helper) {
+    public void everyDeltaReachesTheOwner(GameTestHelper helper) {
         BlockPos abs = helper.absolutePos(new BlockPos(1, 2, 1));
         FakePlayer owner = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "ahf_owner"));
         FakePlayer tracker = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "ahf_tracker"));
@@ -24,10 +24,10 @@ public class StanceSyncGameTest {
         StanceState s = owner.getData(AhfStance.TYPE);
         StanceSync sync = new StanceSync();
         s.dirty = StanceState.YAW;
-        helper.assertFalse(sync.sendToPlayer(owner, owner), "yaw-only delta sent to its owner");
+        helper.assertTrue(sync.sendToPlayer(owner, owner), "yaw-only delta withheld from its owner");
         helper.assertTrue(sync.sendToPlayer(owner, tracker), "yaw-only delta withheld from a tracker");
         s.dirty = StanceState.YAW | StanceState.TARGETS;
-        helper.assertTrue(sync.sendToPlayer(owner, owner), "target delta withheld from its owner (seq ack lost)");
+        helper.assertTrue(sync.sendToPlayer(owner, owner), "target delta withheld from its owner");
         s.dirty = 0;
         helper.succeed();
     }

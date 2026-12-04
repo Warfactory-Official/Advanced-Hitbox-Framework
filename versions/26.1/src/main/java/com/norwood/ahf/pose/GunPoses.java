@@ -5,6 +5,7 @@ import com.norwood.ahf.lagcomp.EntityHistory;
 import com.norwood.ahf.stance.AhfStance;
 import com.norwood.ahf.stance.Posture;
 import com.norwood.ahf.stance.StanceLogic;
+import com.norwood.ahf.stance.StancePose;
 import com.norwood.ahf.stance.StanceState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -15,7 +16,7 @@ import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Gun-hold clip selection (TACZ {@code AnimationManager} + {@code AdjustmentYRotModifier}), shared by the rig
@@ -48,8 +49,8 @@ public final class GunPoses {
         FIRE, RELOAD
     }
 
-    /** Server: one-shot clip per entity, started at a history key ({@code EntityHistory.broadcastTick}). Server thread. */
-    private static final Map<LivingEntity, Playing> ONCE = new WeakHashMap<>();
+    /** Server: one-shot clip per entity id, started at a history key ({@code EntityHistory.broadcastTick}). Dropped by {@link #forget}. */
+    private static final Map<Integer, Playing> ONCE = new ConcurrentHashMap<>();
 
     private record Playing(Identifier set, String clip, long start) {
     }
@@ -214,32 +215,36 @@ public final class GunPoses {
         if (clip == null) {
             return;
         }
-        Playing cur = ONCE.get(e);
+        Playing cur = ONCE.get(e.getId());
         if (cur != null && cur.set.equals(sel.set()) && cur.clip.equals(name) && now - cur.start <= clip.stopTick) {
             return;
         }
-        ONCE.put(e, new Playing(sel.set(), name, now));
+        ONCE.put(e.getId(), new Playing(sel.set(), name, now));
+    }
+
+    public static void forget(LivingEntity e) {
+        ONCE.remove(e.getId());
     }
 
     /**
-     * Server rig: the playing one-shot over {@code parts} + {@code whole}, faded in ({@link PoseClip#fadeTicks}) as
-     * the render.
+     * Server rig: the playing one-shot over {@code bones} ({@link PoseClip#BONES} order), faded in
+     * ({@link PoseClip#fadeTicks}) as the render.
      */
-    public static void applyOnce(LivingEntity e, double[][] parts, double[] whole) {
-        Playing cur = e.level() instanceof ServerLevel ? ONCE.get(e) : null;
+    public static void applyOnce(LivingEntity e, double[][] bones) {
+        Playing cur = e.level() instanceof ServerLevel ? ONCE.get(e.getId()) : null;
         if (cur == null) {
             return;
         }
         PoseClip c = PoseLibrary.clip(cur.set, cur.clip);
         long t = EntityHistory.broadcastTick((ServerLevel) e.level()) - cur.start;
         if (c == null || t > c.stopTick) {
-            ONCE.remove(e);
+            ONCE.remove(e.getId());
             return;
         }
         float w = PoseClip.fadeIn(t, c.fadeTicks);
         double[] v = new double[PoseClip.CHANNELS];
-        for (int b = 0; b <= PoseClip.BODY; b++) {
-            double[] in = b == PoseClip.BODY ? whole : parts[b];
+        for (int b = 0; b < bones.length; b++) {
+            double[] in = bones[b];
             System.arraycopy(in, 0, v, 0, PoseClip.CHANNELS);
             c.applyAt(b, t, v);
             for (int ch = 0; ch < PoseClip.CHANNELS; ch++) {
@@ -328,9 +333,10 @@ public final class GunPoses {
         }
     }
 
-    /** Lying weight for {@link #adjust}: vanilla's swim amount (drawn tilt vanilla, no PlayerAnimator layer). */
+    /** Lying weight for {@link #adjust}: the stance tilt ({@link StancePose#lie}), else vanilla's swim amount. */
     public static double lie(LivingEntity e, float pt) {
-        return e.getSwimAmount(pt);
+        double lie = StancePose.lieOf(e, pt);
+        return Double.isNaN(lie) ? e.getSwimAmount(pt) : lie;
     }
 
     /** Held set has lying clips. */

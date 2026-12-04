@@ -24,7 +24,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Lag-comp history ring per living entity. Server thread only.
+ * Lag-comp history ring per living entity. Structure ({@code rings}, indices, ring pushes) written on the server
+ * thread at {@code LevelTickEvent.Pre} only; region workers read, and may zero {@code Ring.count}: {@code onLeave}
+ * defers removal to the {@code capture} prune.
  * Key = {@link #broadcastTick}, captured at {@code LevelTickEvent.Pre} => {@code snapshot(e, level.getGameTime())}
  * = state broadcast this tick, before entity ticking. Teleport beyond {@link #TELEPORT_KEEP_DISTANCE}, dimension
  * change, respawn, removal drop the ring => no lookup crosses them.
@@ -39,13 +41,13 @@ public final class EntityHistory {
     private static final Map<ServerLevel, LevelHistory> LEVELS = new IdentityHashMap<>();
     private static final List<ServerPlayer> BY_X = new ArrayList<>();
     private static final Comparator<ServerPlayer> X_ORDER = Comparator.comparingDouble(Entity::getX);
-    private static final List<Ring> QUERY = new ArrayList<>();
+    private static final ThreadLocal<List<Ring>> QUERY = ThreadLocal.withInitial(ArrayList::new);
     private static double[] px = new double[16];
     private static double[] py = new double[16];
     private static double[] pz = new double[16];
     private static int playerCount;
-    private static long tickKey;
-    private static boolean inTick;
+    private static volatile long tickKey;
+    private static volatile boolean inTick;
 
     private EntityHistory() {
     }
@@ -215,16 +217,17 @@ public final class EntityHistory {
         if (index == null) {
             return;
         }
-        QUERY.clear();
-        index.query(from, to, QUERY);
-        for (int k = 0, n = QUERY.size(); k < n; k++) {
-            Ring ring = QUERY.get(k);
+        List<Ring> hits = QUERY.get();
+        hits.clear();
+        index.query(from, to, hits);
+        for (int k = 0, n = hits.size(); k < n; k++) {
+            Ring ring = hits.get(k);
             int i = ring.find(gameTime);
             if (i >= 0 && segmentHits(ring.env[i], pad, from, to)) {
                 out.add(ring.entity);
             }
         }
-        QUERY.clear();
+        hits.clear();
     }
 
     static boolean segmentHits(AABB b, Vec3 from, Vec3 to) {
@@ -295,7 +298,6 @@ public final class EntityHistory {
         Ring ring = h.rings.get(entity.getId());
         if (ring != null && ring.entity == entity) {
             ring.count = 0;
-            h.rings.remove(entity.getId());
         }
     }
 

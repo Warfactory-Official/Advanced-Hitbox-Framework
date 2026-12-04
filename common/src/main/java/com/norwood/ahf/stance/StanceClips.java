@@ -1,5 +1,6 @@
 package com.norwood.ahf.stance;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.norwood.ahf.pose.PoseClip;
 
@@ -12,19 +13,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * {@code assets/ahf/player_animator/stance.json}, both sides. Divergence from PA layers: clips ADD their delta from
- * {@link PoseClip#base} onto the layers below (gun hold, vanilla crouch) instead of overwriting. {@code *_right}
- * clips mirror for left.
+ * {@code assets/ahf/animations/} GLBs named by {@code manifest.json}, both sides. Clips ADD their delta from
+ * {@link PoseClip#base} onto the layers below (gun hold, vanilla crouch). {@code *_right} clips mirror for left.
+ * {@code downed} / {@code ladder} / {@code transitions}: absolute every bone.
  */
 final class StanceClips {
 
-    static final String PATH = "/assets/ahf/player_animator/stance.json";
-    /** DOWNED, absolute every bone (MineAssault {@code tools/ma.py tp-pose}, STALKER kneel-wounded). */
-    static final String DOWNED_PATH = "/assets/ahf/player_animator/downed.json";
-    /** Climbable, absolute every bone (MineAssault {@code tools/ma.py a3-pose}: Arma 3 ladder climb, in place). */
-    static final String LADDER_PATH = "/assets/ahf/player_animator/ladder.json";
-    /** Posture transitions {@code <from>_to_<to>}, absolute every bone (Arma 3 stand / kneel / prone moves; downed pairs STALKER). */
-    static final String TRANSITIONS_PATH = "/assets/ahf/player_animator/transitions.json";
+    private static final String DIR = "/assets/ahf/animations/";
     static final PoseClip STAND_LOW, STAND_MID, STEP, KNEEL_LOW, KNEEL, KNEEL_HIGH, KNEEL_STEP, PRONE_HIGH, PRONE_SIDE,
             PRONE_ROLL, DOWNED_IDLE, CLIMB;
     /** By walk direction: forward, left, back, right ({@code StanceState.WALK_*}). */
@@ -37,7 +32,8 @@ final class StanceClips {
     private static final double[] FLIP = {-1, 1, 1, 1, -1, -1, -1, 1};
 
     static {
-        Map<String, PoseClip> m = read(PATH);
+        JsonObject manifest = manifest();
+        Map<String, PoseClip> m = read(manifest, "stance");
         STAND_LOW = need(m, "stand_low");
         STAND_MID = need(m, "stand_mid");
         STEP = need(m, "step_right");
@@ -48,12 +44,12 @@ final class StanceClips {
         PRONE_HIGH = need(m, "prone_high");
         PRONE_SIDE = need(m, "prone_side_right");
         PRONE_ROLL = need(m, "prone_roll_right");
-        Map<String, PoseClip> d = read(DOWNED_PATH);
+        Map<String, PoseClip> d = read(manifest, "downed");
         DOWNED_IDLE = need(d, "idle");
         DOWNED_CRAWL = new PoseClip[]{need(d, "crawl"), need(d, "crawl_left"), need(d, "crawl_back"),
                 need(d, "crawl_right")};
-        CLIMB = need(read(LADDER_PATH), "climb");
-        Map<String, PoseClip> t = read(TRANSITIONS_PATH);
+        CLIMB = need(read(manifest, "ladder"), "climb");
+        Map<String, PoseClip> t = read(manifest, "transitions");
         int found = 0;
         for (Posture a : Posture.VALUES) {
             for (Posture b : Posture.VALUES) {
@@ -72,16 +68,28 @@ final class StanceClips {
         return TRANSITIONS[from.ordinal()][to.ordinal()];
     }
 
-    private static Map<String, PoseClip> read(String path) {
-        try (InputStream in = StanceClips.class.getResourceAsStream(path)) {
-            if (in == null) {
-                throw new IllegalStateException("missing " + path);
-            }
-            return PoseClip.parseFile(JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8))
-                    .getAsJsonObject());
+    private static JsonObject manifest() {
+        try (InputStream in = open(DIR + "manifest.json")) {
+            return JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static Map<String, PoseClip> read(JsonObject manifest, String key) {
+        try (InputStream in = open(DIR + manifest.get(key).getAsString())) {
+            return PoseClip.read(in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static InputStream open(String path) {
+        InputStream in = StanceClips.class.getResourceAsStream(path);
+        if (in == null) {
+            throw new IllegalStateException("missing " + path);
+        }
+        return in;
     }
 
     private StanceClips() {

@@ -5,7 +5,6 @@ import com.norwood.ahf.client.body.BodyRenderer;
 import com.norwood.ahf.client.compat.GemRenderArmorRig;
 import com.norwood.ahf.client.compat.PlayerAnimBends;
 import com.norwood.ahf.client.compat.PlayerAnimSampler;
-import com.norwood.ahf.client.compat.StanceAnimLayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -23,7 +22,6 @@ public final class AhfClientSetup {
     public static void onClientSetup(FMLClientSetupEvent event) {
         if (ModList.get().isLoaded("playeranimator")) {
             event.enqueueWork(PlayerAnimSampler::register);
-            event.enqueueWork(StanceAnimLayer::register);
             event.enqueueWork(PlayerAnimBends::register);
         }
         if (ModList.get().isLoaded("gemrender")) {

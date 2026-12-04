@@ -17,8 +17,12 @@
   "client": [
     "CameraMixin",
     "HumanoidArmorLayerMixin",
+    "ItemInHandLayerPoseMixin",
     "PlayerModelMixin",
-    "PlayerRendererTiltMixin"
+    "PlayerModelRigPoseMixin",
+    "PlayerRendererRigPoseMixin",
+    "PlayerRendererTiltMixin",
+    "PlayerRendererWholeMixin"
   ],
   "server": [],
   "injectors": {

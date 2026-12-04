@@ -14,14 +14,9 @@ final class StanceSync {
 
     static final StanceSync INSTANCE = new StanceSync();
 
-    /** Owner predicts its own body yaw and walks its own legs: a yaw/walk-only delta skips it. Initial syncs never run mid-flush. */
-    boolean sendToPlayer(Player holder, ServerPlayer to) {
-        if (holder != to) {
-            return true;
-        }
-        StanceState s = AhfStance.get(to);
-        return s == null || (s.dirty & ~(StanceState.YAW | StanceState.WALK)) != 0;
-    }
+    // Every delta goes to the owner too, yaw and walk included. Its live client ignores them (it predicts its own body
+    // yaw and walks its own legs), but a Flashback recording is made from the owner's packets: without them a replay
+    // has no body yaw to show, and the recorded player turns, crouches and peeks relative to a guess.
 
     void write(FriendlyByteBuf buf, StanceState s, boolean initialSync) {
         s.write(buf, initialSync ? StanceState.ALL : s.dirty);
@@ -39,6 +34,10 @@ final class StanceSync {
             return s;
         }
         if (holder.isLocalPlayer()) {
+            // A delta of yaw / walk alone is only ever sent to an owner by a server that syncs it fully.
+            previous.fullFeed |= (u.mask & (StanceState.TARGETS | StanceState.LOCKS)) == 0;
+        }
+        if (Replay.ownerPredicts(holder, previous)) {
             previous.mergeOwner(u);
         } else {
             previous.enqueue(u);
@@ -46,12 +45,10 @@ final class StanceSync {
         return previous;
     }
 
-    /** {@code syncData}: holder (filtered by {@link #sendToPlayer}) and its trackers. */
+    /** {@code syncData}: holder and its trackers. */
     static void sync(ServerPlayer holder, StanceState s) {
         StanceSyncPacket packet = new StanceSyncPacket(holder.getId(), s, false);
-        if (INSTANCE.sendToPlayer(holder, holder)) {
-            AhfNetwork.sendToPlayer(holder, packet);
-        }
+        AhfNetwork.sendToPlayer(holder, packet);
         AhfNetwork.sendToTracking(holder, packet);
     }
 

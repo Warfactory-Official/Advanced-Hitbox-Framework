@@ -6,7 +6,7 @@ Posed per-limb OBB rig + hit-part classification (`HitboxPart`) for humanoid `Li
 |---|---|---|---|
 | 1.21.1 | NeoForge | `:1.21.1` | maintained (reference) |
 | 1.20.1 | Forge | `:1.20.1` | parity; TACZ hooks wired |
-| 26.1 | NeoForge | `:26.1` | parity minus PlayerAnimator layer (drawn pose vanilla) |
+| 26.1 | NeoForge | `:26.1` | parity minus PlayerAnimator compat (no 26.x build) |
 
 `:common` = pure Java, compiled into each version jar.
 
@@ -16,10 +16,10 @@ Posed per-limb OBB rig + hit-part classification (`HitboxPart`) for humanoid `Li
 - `HitRegistration.registrationBox(entity[, box])`; applied to vanilla `ProjectileUtil.getEntityHitResult` (both overloads; eye-inside test keeps the vanilla box).
 - Lag comp: `EntityHistory.snapshot` / `bounds` / `has` / `candidates(level, gameTime, from, to[, pad <= MAX_CANDIDATE_PAD], out)` / `segmentHits(box, pad, from, to)` / `broadcastTick`; `HitboxApi.classifyRay[Pierced](victim, from, to, gameTime | Snapshot)`, `rayHitsWithin(victim, from, to, gameTime, pad)`; `RttProbe.rttNanos` / `maxRewindTicks` / `boundViewTick(player, viewTick, now)`.
 - Stance (server): `AhfStance.request(player, StanceRequest)`, `setDowned`, `setCrawl`, `weaponsBlocked`, `posture`, `get` (state view), `getOrCreate`, `eyeOffset`, `addRule(StanceRule)` (runs on owner + server). Owner: `StanceClient.request`.
-- `AhfStances.register(Stance)`; `HumanoidRig.setAnimSampler` (PlayerAnimator adapter + `ahf:stance` layer registered client-side when `playeranimator` is loaded).
+- `AhfStances.register(Stance)`; `HumanoidRig.setAnimSampler` (PlayerAnimator compat, registered client-side when `playeranimator` is loaded); stance + pose-set render = `RenderPose`, no dependency.
 - `AhfHooks` (any-of / priority, never replace): `addHeldGun`, `addEnvelopeTarget` (players always targets), `addGunAimProgress(priority, fn)` (NaN = no opinion; all NaN => 0), `addHandTargets` (1.21.1: wrist targets per rig tick => arms solved by `ArmSolver`, the solve a drawn-arm IK should share).
-- Jointed body (client): `BodyRenderer` draws players as `assets/ahf/models/player_{wide,slim}.glb` with PA bends (waist, elbows, knees); `AhfBody.overrideArm` for consumer arm IK; `BodyRenderer.skin` = joint matrices.
-- Pose library: `PoseLibrary.register(id, json)` (PlayerAnimator Bedrock/GeckoLib player-animation file, parsed and evaluated as PA 2.0.4, no PA classes; divergence: walk-phased loops + server rig lerp `*_bend` keys as swing vectors, `PoseClip.bendAt`); `AhfHooks.addPoseSet(fn)` names a gun holder's set; `GunPoses.select` = shared clip choice (rig + owner's render layers). `HumanoidRig.computeServer` = rig without the client animation sampler.
+- Jointed body (client): `BodyRenderer` draws players as `assets/ahf/models/player_{wide,slim}.glb` with bends (waist, elbows, knees); `AhfBody.overrideArm` for consumer arm IK; `BodyRenderer.skin` = joint matrices.
+- Pose library: `PoseLibrary.register(id, glb)` (AHF animation GLB, docs/DESIGN.md "Animation files"; Bedrock/GeckoLib JSON: `tools/bedrock2glb`); `AhfHooks.addPoseSet(fn)` names a gun holder's set; `GunPoses.select` = shared clip choice (rig + owner's render layers). `HumanoidRig.computeServer` = rig without the client animation sampler.
 - Posture transitions: `transitions.json` (`<from>_to_<to>`) played absolute over the posture blend, eased in / out (`StancePose.TRANSITION_EASE`).
 - Floor contact: any stance pose => body dropped onto the floor (lowest head / torso / leg point of the rig, `HumanoidRig.floor`); render and rig alike; blend / queued / PRONE + held item below it (`AhfHooks.addHeldOutline`, 1.21.1) => arms pitched up onto it (`HumanoidRig.heldLow`). Stance syncs flush with the pose change (vanilla entity data otherwise leads by a tick).
 - Eye (`getEyePosition`, camera; `getEyeY` untouched): stance pose or unridden gun hold => drawn neck height (`HumanoidRig.eye`) + lean x; x/z never follow a lying head. Box eye != drawn eye under gun holds (hold_lower knees: head -0.05..0.10).

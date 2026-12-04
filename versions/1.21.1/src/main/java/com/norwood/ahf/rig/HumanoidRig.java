@@ -566,7 +566,8 @@ public final class HumanoidRig {
         GunPoses.adjust(e, 1.0F, lie, PoseClip.BODY, whole, v[PoseClip.TORSO]);
     }
 
-    private static void layer(ResourceLocation set, @Nullable String name, double[][] v, double walk) {
+    /** One clip of {@code set} over {@code v} (bone order {@link PoseClip#BONES}); strides by {@code walk}. */
+    public static void layer(ResourceLocation set, @Nullable String name, double[][] v, double walk) {
         PoseClip clip = name == null ? null : PoseLibrary.clip(set, name);
         if (clip == null) {
             return;

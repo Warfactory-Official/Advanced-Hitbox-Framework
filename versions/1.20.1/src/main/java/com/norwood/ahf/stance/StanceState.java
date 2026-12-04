@@ -11,6 +11,13 @@ import java.util.ArrayDeque;
  * (server-only). Eased {@code lean}/{@code adsProgress} and their previous values are local to each side.
  */
 public final class StanceState {
+    /**
+     * An update stamped this far before the one applied last is a stale copy, not a late one: live stamps only grow.
+     * A Flashback recording carries such copies (the replay's initial state, stamped at its first tick, every tick);
+     * applied, each puts the body yaw and the walk back to that start state. A replay that seeks back resets the
+     * stamp ({@code StanceLogic.REPLAY_REWIND_TICKS}) before older updates arrive.
+     */
+    static final int STALE_UPDATE_TICKS = 40;
 
     static final int TARGETS = 1;
     static final int LOCKS = 2;
@@ -48,6 +55,8 @@ public final class StanceState {
     boolean crawl;
     float bodyYaw;
     long stamp;
+    /** Client, owner: the stream carries yaw / walk deltas for it (a recording made with the owner fully synced). */
+    boolean fullFeed;
     /** Vanilla {@code WalkAnimationState} recurrence: server-computed, remote trackers adopt it. */
     float walkPos;
     float walkSpeed;
@@ -501,6 +510,9 @@ public final class StanceState {
     }
 
     void apply(Update u) {
+        if (stamp - u.stamp > STALE_UPDATE_TICKS) {
+            return;
+        }
         stamp = u.stamp;
         bodyYaw = u.bodyYaw;
         if ((u.mask & WALK) != 0) {
