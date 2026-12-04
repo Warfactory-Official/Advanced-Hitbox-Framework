@@ -30,6 +30,13 @@ public final class StanceState {
     /** Lateral beats forward / back only past this ratio (diagonals walk forward / back). */
     static final double STRAFE_RATIO = 1.2;
     private static final int MAX_PENDING = 64;
+    /**
+     * An update stamped this far before the one applied last is a stale copy, not a late one: live stamps only grow.
+     * A Flashback recording carries such copies (the replay's initial state, stamped at its first tick, every tick);
+     * applied, each puts the body yaw and the walk back to that start state. A replay that seeks back resets the
+     * stamp ({@code StanceLogic.REPLAY_REWIND_TICKS}) before older updates arrive.
+     */
+    static final int STALE_UPDATE_TICKS = 40;
 
     Posture posture = Posture.STAND;
     int level;
@@ -47,6 +54,8 @@ public final class StanceState {
 
     boolean downed;
     boolean crawl;
+    /** Client, owner: the stream carries yaw / walk deltas for it (a recording made with the owner fully synced). */
+    boolean fullFeed;
     float bodyYaw;
     long stamp;
     /** Vanilla {@code WalkAnimationState} recurrence: server-computed, remote trackers adopt it. */
@@ -64,10 +73,6 @@ public final class StanceState {
     /** Gun shoulder, 0 right .. 1 left: eased toward a left step ({@link #SHOULDER_RATE}). */
     float shoulder;
     float shoulderO;
-    /** {@code AhfStance.drawnEye} at (game time, partial tick). */
-    long eyeTime = Long.MIN_VALUE;
-    float eyePt;
-    double eye;
     /** Eased {@link #effectiveLevel()} / {@link #effectiveSide()}. */
     float height;
     float heightO;
@@ -476,6 +481,16 @@ public final class StanceState {
         pending.add(u);
     }
 
+    /** A queued update lies: vanilla SWIMMING (entity data, undelayed) shows before it. */
+    boolean lyingQueued() {
+        for (Update u : pending) {
+            if ((u.mask & TARGETS) != 0 && u.posture.lying() || (u.mask & LOCKS) != 0 && u.crawl) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** A queued update changes the posture: vanilla crouch / SWIMMING (entity data, undelayed) shows before it. */
     boolean postureQueued() {
         for (Update u : pending) {
@@ -494,6 +509,9 @@ public final class StanceState {
     }
 
     void apply(Update u) {
+        if (stamp - u.stamp > STALE_UPDATE_TICKS) {
+            return;
+        }
         stamp = u.stamp;
         bodyYaw = u.bodyYaw;
         if ((u.mask & WALK) != 0) {

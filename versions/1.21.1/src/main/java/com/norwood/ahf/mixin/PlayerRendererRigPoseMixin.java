@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Full {@link AhfHooks.RigPose}: yaw only; death flip, swim tilt, PlayerAnimator {@code body} are in the pose. */
+/** Full {@link AhfHooks.RigPose}: yaw only; death flip, swim tilt, whole-body transform are in the pose. */
 @Mixin(PlayerRenderer.class)
 public abstract class PlayerRendererRigPoseMixin {
 

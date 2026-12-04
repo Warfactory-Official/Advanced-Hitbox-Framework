@@ -10,23 +10,31 @@ import java.util.List;
 
 /**
  * Uniform-grid broadphase: items keyed by every {@link #CELL} cube their box overlaps; a segment query walks the cells
- * it crosses (3D DDA, clipped to the union of item boxes). Reused across ticks; not thread-safe.
+ * it crosses (3D DDA, clipped to the union of item boxes). Reused across ticks; {@link #query} read-only => concurrent queries ok, {@link #reset}/{@link #add} exclusive.
  */
 final class CellIndex<T> {
 
     static final double CELL = 8.0;
+    /** Dedup scans own results up to this many; beyond => restart with per-thread stamps. */
+    private static final int SCAN_MAX_RESULTS = 12;
+    private static final ThreadLocal<Stamps> STAMPS = ThreadLocal.withInitial(Stamps::new);
+
+    /** Per-thread, shared across indexes: gen strictly increasing per thread => stale stamps never match. */
+    private static final class Stamps {
+        int[] mark = new int[64];
+        int gen;
+    }
+
     /** Boxes grow by this before keying => a segment through a shared cell corner still meets them. */
     private static final double KEY_PAD = 1.0e-6;
 
     long tick = Long.MIN_VALUE;
     private final Long2IntOpenHashMap head = new Long2IntOpenHashMap();
     private Object[] items = new Object[16];
-    private int[] seen = new int[16];
     private int itemCount;
     private int[] nodeItem = new int[32];
     private int[] nodeNext = new int[32];
     private int nodeCount;
-    private int query;
     private double minX;
     private double minY;
     private double minZ;
@@ -61,11 +69,9 @@ final class CellIndex<T> {
     void add(T item, AABB box, double pad) {
         if (itemCount == items.length) {
             items = Arrays.copyOf(items, itemCount * 2);
-            seen = Arrays.copyOf(seen, itemCount * 2);
         }
         int id = itemCount++;
         items[id] = item;
-        seen[id] = query;
         minX = Math.min(minX, box.minX - pad);
         minY = Math.min(minY, box.minY - pad);
         minZ = Math.min(minZ, box.minZ - pad);
@@ -111,10 +117,27 @@ final class CellIndex<T> {
                 || !clip(from.z, dz, minZ, maxZ, span)) {
             return;
         }
-        if (++query == 0) {
-            Arrays.fill(seen, 0, itemCount, -1);
-            query = 1;
+        int base = out.size();
+        if (walk(from, dx, dy, dz, span, out, base, null, 0)) {
+            return;
         }
+        for (int i = out.size() - 1; i >= base; i--) {
+            out.remove(i);
+        }
+        Stamps st = STAMPS.get();
+        if (st.mark.length < itemCount) {
+            st.mark = new int[Math.max(itemCount, st.mark.length * 2)];
+        }
+        if (++st.gen == 0) {
+            Arrays.fill(st.mark, 0);
+            st.gen = 1;
+        }
+        walk(from, dx, dy, dz, span, out, base, st.mark, st.gen);
+    }
+
+    /** false => scan mode overflowed {@link #SCAN_MAX_RESULTS}; {@code out} partial. */
+    private boolean walk(Vec3 from, double dx, double dy, double dz, double[] span, List<? super T> out, int base,
+                         int[] mark, int gen) {
         double sx = from.x + dx * span[0];
         double sy = from.y + dy * span[0];
         double sz = from.z + dz * span[0];
@@ -133,7 +156,9 @@ final class CellIndex<T> {
         double tDeltaX = stepX == 0 ? Double.POSITIVE_INFINITY : CELL / Math.abs(dx);
         double tDeltaY = stepY == 0 ? Double.POSITIVE_INFINITY : CELL / Math.abs(dy);
         double tDeltaZ = stepZ == 0 ? Double.POSITIVE_INFINITY : CELL / Math.abs(dz);
-        visit(key(cx, cy, cz), out);
+        if (!visit(key(cx, cy, cz), out, base, mark, gen)) {
+            return false;
+        }
         for (int steps = Math.abs(ex - cx) + Math.abs(ey - cy) + Math.abs(ez - cz); steps > 0; steps--) {
             double ax = cx != ex ? tMaxX : Double.POSITIVE_INFINITY;
             double ay = cy != ey ? tMaxY : Double.POSITIVE_INFINITY;
@@ -148,19 +173,39 @@ final class CellIndex<T> {
                 cz += stepZ;
                 tMaxZ += tDeltaZ;
             }
-            visit(key(cx, cy, cz), out);
+            if (!visit(key(cx, cy, cz), out, base, mark, gen)) {
+                return false;
+            }
         }
+        return true;
     }
 
     @SuppressWarnings("unchecked")
-    private void visit(long k, List<? super T> out) {
-        for (int n = head.get(k); n >= 0; n = nodeNext[n]) {
-            int id = nodeItem[n];
-            if (seen[id] != query) {
-                seen[id] = query;
-                out.add((T) items[id]);
+    private boolean visit(long k, List<? super T> out, int base, int[] mark, int gen) {
+        if (mark != null) {
+            for (int n = head.get(k); n >= 0; n = nodeNext[n]) {
+                int id = nodeItem[n];
+                if (mark[id] != gen) {
+                    mark[id] = gen;
+                    out.add((T) items[id]);
+                }
             }
+            return true;
         }
+        outer:
+        for (int n = head.get(k); n >= 0; n = nodeNext[n]) {
+            Object item = items[nodeItem[n]];
+            for (int i = out.size() - 1; i >= base; i--) {
+                if (out.get(i) == item) {
+                    continue outer;
+                }
+            }
+            if (out.size() - base == SCAN_MAX_RESULTS) {
+                return false;
+            }
+            out.add((T) item);
+        }
+        return true;
     }
 
     /** Segment-parameter distance to the first cell boundary on this axis; +inf when the axis never steps. */

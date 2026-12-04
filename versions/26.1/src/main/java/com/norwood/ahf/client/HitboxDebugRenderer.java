@@ -13,6 +13,7 @@ import com.norwood.ahf.geometry.Obb;
 import com.norwood.ahf.rig.HumanoidRig;
 import com.norwood.ahf.rig.RigCache;
 import com.norwood.ahf.rig.RigTuning;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -64,7 +65,7 @@ public final class HitboxDebugRenderer {
             return true;
         }
         Minecraft mc = Minecraft.getInstance();
-        return mc.getSingleplayerServer() != null;
+        return mc.getSingleplayerServer() != null || mc.player != null && mc.player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
     }
 
     public static void toggle() {

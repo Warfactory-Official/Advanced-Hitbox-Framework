@@ -12,8 +12,8 @@ import org.joml.Quaterniond;
 import org.joml.Matrix3d;
 
 /**
- * Stance geometry shared by the rig ({@link HumanoidRig}) and the PlayerAnimator layer: per-bone deltas
- * ({@link StanceClips}, PA channels) plus {@link #body} added to PlayerAnimator's {@code body} transform (pivot
+ * Stance geometry shared by the rig ({@link HumanoidRig}) and the render ({@code RenderPose}): per-bone deltas
+ * ({@link StanceClips}) plus {@link #body} added to the whole-player {@code body} transform (pivot
  * {@link #PIVOT_Y}). Lying tilt ({@link #lie}) applied after, once, by {@code PlayerRendererTiltMixin} and
  * {@link HumanoidRig#applyVanillaTilt}.
  */
@@ -28,6 +28,9 @@ public final class StancePose {
      * FORBIDDEN: ends != postures (gun holds, prone levels) => tilted parts swing through the floor.
      */
     static final double TRANSITION_EASE = 0.25;
+    /** {@link #lift} bracket, rad; its root refinements (rig computes). */
+    static final double MAX_LIFT = Math.PI / 2.0;
+    static final int LIFT_STEPS = 5;
     /** DOWNED walk speed at which the crawl fully replaces the idle. */
     static final double DOWNED_CRAWL_SPEED = 0.1;
     private static final int CH = PoseClip.CHANNELS;
@@ -84,9 +87,14 @@ public final class StancePose {
      * eased contact FORBIDDEN: queued -> blend hand-off pops 0.08.
      */
     private @Nullable LivingEntity owner;
+    /** Blend / PRONE / queued: held item may dip into the floor ({@link #lift}). */
+    private boolean lifting;
     private float partialTick;
     private boolean grounded;
     private double ground;
+    /** Arm pitch ({@link #lift}). */
+    private boolean lifted;
+    private double lift;
     /** [PA bone * CHANNELS + channel] over the layers below: positions added, rotations premultiplied (parent frame). */
     private final double[] delta = new double[PoseClip.BONES.length * CH];
 
@@ -175,12 +183,13 @@ public final class StancePose {
                 pose.transW = smooth(Math.min(Math.min(u, 1.0 - u) / TRANSITION_EASE, 1.0)) * (1.0 - smooth(roll));
             }
             // Own player: LocalPlayer.isCrouching = sneak key => no vanilla crouch in KNEEL to undo.
-            double crouch = p.isLocalPlayer() ? 0.0
+            double crouch = Replay.ownerPredicts(p, s) ? 0.0
                     : (from == Posture.KNEEL ? 1.0 : 0.0) - (p.isCrouching() ? 1.0 : 0.0);
             pose.leaving(new StancePose(from, from.leans() ? lean : 0.0, s.fromHeight(), s.fromSide(), 0, 0.0,
                     from == Posture.PRONE && GunPoses.hasLying(p)), smooth(blend), crouch,
                     GunPoses.select(p, Math.min(GunPoses.walkSpeed(p), 1.0F)) == null);
         }
+        pose.lifting = blend < 1.0 || eff == Posture.PRONE || queued;
         pose.owner = p;
         pose.partialTick = partialTick;
         return pose;
@@ -313,6 +322,57 @@ public final class StancePose {
             blend(bone, b, v);
         }
         climb(bone, v);
+        if ((bone == PoseClip.RIGHT_ARM || bone == PoseClip.LEFT_ARM) && lifting && lift() != 0.0) {
+            eulerZYX(new Quaterniond().rotationX(-lift).mul(new Quaterniond().rotationZYX(v[5], v[4], v[3])), v);
+        }
+    }
+
+    /**
+     * Arm pitch (rad, about rig x, + raises) putting the lowest held outline point ({@link HumanoidRig#heldLow}) on the
+     * floor while {@link #lifting} and below it: get-up / dive torsos tip the gun hold 0.3-0.7 into the floor. 0 while
+     * measuring.
+     */
+    private double lift() {
+        if (!lifted) {
+            lifted = true;
+            ground();
+            double lo = 0.0;
+            double fLo = heldLow(lo);
+            double hi = MAX_LIFT;
+            double fHi = fLo < 0.0 ? heldLow(hi) : 0.0;
+            if (fLo < 0.0 && fHi > 0.0) {
+                // Illinois: heldLow rises with the lift (item swung up about the shoulders)
+                int side = 0;
+                for (int i = 0; i < LIFT_STEPS; i++) {
+                    double m = lo - fLo * (hi - lo) / (fHi - fLo);
+                    double f = heldLow(m);
+                    if (f < 0.0) {
+                        lo = m;
+                        fLo = f;
+                        fHi = side == -1 ? fHi / 2.0 : fHi;
+                        side = -1;
+                    } else {
+                        hi = m;
+                        fHi = f;
+                        fLo = side == 1 ? fLo / 2.0 : fLo;
+                        side = 1;
+                    }
+                }
+            }
+            // no root (lying torso: arm pitch swings the item along the floor) => higher end
+            lift = fLo >= 0.0 ? 0.0 : fHi > 0.0 || fHi > fLo ? hi : lo;
+        }
+        return lift;
+    }
+
+    /** {@link #lift}, rad; 0 unless {@link #lifting}. */
+    public double armLift() {
+        return lifting ? lift() : 0.0;
+    }
+
+    private double heldLow(double l) {
+        lift = l;
+        return HumanoidRig.heldLow(owner, this, partialTick);
     }
 
     /** {@code to} := {@code from} blended into {@code to}, then toward the transition clip (absolute). Arms: the gun's. */

@@ -1,6 +1,7 @@
 package com.norwood.ahf.mixin;
 
 import com.norwood.ahf.client.body.BodyRenderer;
+import com.norwood.ahf.client.pose.RenderPose;
 import com.norwood.ahf.hook.AhfHooks;
 import com.norwood.ahf.pose.PoseClip;
 import com.norwood.ahf.rig.HumanoidRig;
@@ -19,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** {@link AhfHooks.RigPose} over {@code setupAnim}. Priority > PlayerAnimator's: runs after its RETURN. */
+/** {@link RenderPose}, then {@link AhfHooks.RigPose}, over {@code setupAnim}; after other mods' RETURN (priority). */
 @Mixin(value = PlayerModel.class, priority = 1100)
 public abstract class PlayerModelRigPoseMixin<T extends LivingEntity> extends HumanoidModel<T> {
 
@@ -53,21 +54,22 @@ public abstract class PlayerModelRigPoseMixin<T extends LivingEntity> extends Hu
                              float headPitch, CallbackInfo ci) {
         PlayerModel<?> self = (PlayerModel<?>) (Object) this;
         float pt = ageInTicks - e.tickCount;
+        BodyRenderer.sourceBends(self, ahf$BEND);
+        boolean posed = RenderPose.parts(self, e, pt, ahf$BEND);
         double w = !AhfHooks.rigPosed(e) ? 0.0 : AhfHooks.rigPose(e, pt, Mth.lerp(pt, e.xOld, e.getX()),
                 Mth.lerp(pt, e.yOld, e.getY()), Mth.lerp(pt, e.zOld, e.getZ()),
                 Mth.rotLerp(pt, e.yBodyRotO, e.yBodyRot), ahf$POSE);
         if (w <= 0.0) {
-            BodyRenderer.setPoseBends(null, ahf$BEND);
+            BodyRenderer.setPoseBends(posed ? self : null, ahf$BEND, false);
             return;
         }
-        BodyRenderer.sourceBends(self, ahf$BEND);
         ahf$bone(this.head, ahf$POSE[PoseClip.HEAD], w, -1);
         ahf$bone(this.body, ahf$POSE[PoseClip.TORSO], w, BodyRenderer.WAIST);
         ahf$bone(this.rightArm, ahf$POSE[PoseClip.RIGHT_ARM], w, BodyRenderer.RIGHT_ARM);
         ahf$bone(this.leftArm, ahf$POSE[PoseClip.LEFT_ARM], w, BodyRenderer.LEFT_ARM);
         ahf$bone(this.rightLeg, ahf$POSE[PoseClip.RIGHT_LEG], w, BodyRenderer.RIGHT_LEG);
         ahf$bone(this.leftLeg, ahf$POSE[PoseClip.LEFT_LEG], w, BodyRenderer.LEFT_LEG);
-        BodyRenderer.setPoseBends(self, ahf$BEND);
+        BodyRenderer.setPoseBends(self, ahf$BEND, true);
         this.hat.copyFrom(this.head);
         this.jacket.copyFrom(this.body);
         this.leftSleeve.copyFrom(this.leftArm);

@@ -12,8 +12,8 @@ import org.joml.Quaterniond;
 import org.joml.Matrix3d;
 
 /**
- * Stance geometry shared by the rig ({@link HumanoidRig}) and the PlayerAnimator layer: per-bone deltas
- * ({@link StanceClips}, PA channels) plus {@link #body} added to PlayerAnimator's {@code body} transform (pivot
+ * Stance geometry shared by the rig ({@link HumanoidRig}) and the render ({@code RenderPose}): per-bone deltas
+ * ({@link StanceClips}) plus {@link #body} added to the whole-player {@code body} transform (pivot
  * {@link #PIVOT_Y}). Lying tilt ({@link #lie}) applied after, once, by {@code PlayerRendererTiltMixin} and
  * {@link HumanoidRig#applyVanillaTilt}.
  */

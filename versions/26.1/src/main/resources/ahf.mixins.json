@@ -13,8 +13,13 @@
     "WalkAnimationAccess"
   ],
   "client": [
+    "AvatarRendererMixin",
     "CameraMixin",
-    "ClientInputAccess"
+    "ClientInputAccess",
+    "HumanoidModelPoseMixin",
+    "ItemInHandLayerPoseMixin",
+    "ModelRenderMixin",
+    "PlayerModelMixin"
   ],
   "server": [],
   "injectors": {

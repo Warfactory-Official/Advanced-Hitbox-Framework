@@ -5,8 +5,10 @@ import com.norwood.ahf.lagcomp.RttProbe;
 import com.norwood.ahf.network.AhfNetwork;
 import com.norwood.ahf.rig.RigCache;
 import com.norwood.ahf.stance.StanceLogic;
+import com.norwood.ahf.pose.GunPoses;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -65,6 +67,9 @@ public final class AhfServerEvents {
     @SubscribeEvent
     public static void onLeave(EntityLeaveLevelEvent event) {
         EntityHistory.onLeave(event.getEntity(), event.getLevel());
+        if (event.getEntity() instanceof LivingEntity living && !event.getLevel().isClientSide) {
+            GunPoses.forget(living);
+        }
     }
 
     @SubscribeEvent
