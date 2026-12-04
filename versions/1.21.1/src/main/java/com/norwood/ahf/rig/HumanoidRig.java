@@ -29,6 +29,7 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Quaterniond;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.joml.Vector3d;
 
 import java.nio.charset.StandardCharsets;
@@ -558,6 +559,14 @@ public final class HumanoidRig {
         layer(sel.set(), sel.upper(), v, walk);
         layer(sel.set(), GunPoses.EMPTY, v, walk);
         GunPoses.applyOnce(e, v);
+        Vector3fc offset = AhfHooks.itemOffset(e);
+        if (offset != null) {
+            for (double[] item : items) {
+                item[0] += offset.x() * 16.0;
+                item[1] += offset.y() * 16.0;
+                item[2] += offset.z() * 16.0;
+            }
+        }
         double lie = GunPoses.lie(e, 1.0F);
         for (int b = 0; b < parts.length; b++) {
             GunPoses.adjust(e, 1.0F, lie, b, v[b], null);
