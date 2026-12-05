@@ -293,6 +293,10 @@ public final class HumanoidRig {
         Part head = part(HitboxPart.HEAD, pose, hand);
         Part rightArm = part(HitboxPart.RIGHT_ARM, pose, hand);
         Part leftArm = part(HitboxPart.LEFT_ARM, pose, hand);
+        if (victim instanceof Player p && slim(p)) {
+            rightArm = rightArm.slim(1.0);
+            leftArm = leftArm.slim(0.0);
+        }
 
         setupAnim(victim, pt, head, body, rightArm, leftArm, rightLeg, leftLeg);
         // PlayerAnimator body transform, PA frame: x, y, z (blocks), pitch, yaw, roll.
@@ -321,6 +325,22 @@ public final class HumanoidRig {
             stanceBone(stancePose, PoseClip.RIGHT_LEG, rightLeg, v);
             stanceBone(stancePose, PoseClip.LEFT_LEG, leftLeg, v);
             stancePose.body(whole);
+        }
+        float[] turn = new float[2];
+        if (sampler == null && AhfHooks.headTurn(victim, turn)) {
+            head.xRot += turn[0];
+            head.zRot += turn[1];
+        }
+        if (sampler == null && (stancePose != null || GunPoses.select(victim, 0.0F) != null)) {
+            double[][] v = new double[PoseClip.LEFT_ARM + 1][];
+            Part[] upperParts = {head, body, rightArm, leftArm};
+            for (int i = 0; i < v.length; i++) {
+                v[i] = upperParts[i].channels(new double[PoseClip.CHANNELS]);
+            }
+            PoseClip.socket(v, victim instanceof Player p && slim(p));
+            for (int i = 0; i < v.length; i++) {
+                upperParts[i].set(v[i]);
+            }
         }
         if (rigWeight > 0.0) {
             blend(head, rigPose[PoseClip.HEAD], rigWeight);
@@ -351,10 +371,11 @@ public final class HumanoidRig {
         Obb ref = rig.torso;
         if (held != null && victim instanceof Player p) {
             outline = new float[AhfHooks.HeldOutline.MAX * 3];
-            points = AhfHooks.heldOutline(p, handFrame(rightArm, leftArm, upper, items, slim(p)), outline);
+            points = AhfHooks.heldOutline(p, handFrame(p, head, body, rightArm, leftArm, upper, items, slim(p), whole,
+                    pt), outline);
         }
         if (arms && AhfHooks.hasHandTargets() && victim instanceof Player p) {
-            solveArms(p, tick, rightArm, leftArm, upper, items, pad, rig);
+            solveArms(p, tick, head, body, rightArm, leftArm, upper, items, pad, rig, whole, pt);
         }
         limb(rightLeg, null, pad, rig, LocalRig.Slot.RIGHT_LEG, LocalRig.Slot.RIGHT_SHIN);
         limb(leftLeg, null, pad, rig, LocalRig.Slot.LEFT_LEG, LocalRig.Slot.LEFT_SHIN);
@@ -467,26 +488,94 @@ public final class HumanoidRig {
 
     /**
      * Arms with an {@link AhfHooks#handTargets} target solved to it ({@link ArmSolver}, vanilla arm landmarks) =>
-     * upper / forearm boxes from the solved frames; no {@code waist} turn (render: solved arms skip it).
+     * upper / forearm boxes from the solved frames. Solve = the drawn arms': in the unbent chest frame, pole
+     * {@link ArmSolver#hangPole}, frames back through {@code waist}.
      */
-    private static void solveArms(Player p, long tick, Part rightArm, Part leftArm, Matrix4d waist,
-                                  double[][] items, double pad, LocalRig rig) {
+    private static void solveArms(Player p, long tick, Part head, Part body, Part rightArm, Part leftArm,
+                                  Matrix4d waist, double[][] items, double pad, LocalRig rig, double[] whole,
+                                  float pt) {
         boolean slim = slim(p);
         Vector3f right = new Vector3f();
         Vector3f left = new Vector3f();
-        int mask = AhfHooks.handTargets(p, handFrame(rightArm, leftArm, waist, items, slim), tick, right, left);
+        AhfHooks.HandFrame frame = handFrame(p, head, body, rightArm, leftArm, waist, items, slim, whole, pt);
+        int mask = AhfHooks.handTargets(p, frame, tick, right, left);
+        if (mask == 0) {
+            return;
+        }
+        Matrix4f bend = frame.upper(new Matrix4f());
+        Vector3f down = frame.toModel(new Vector3f(0, -1, 0));
         if ((mask & 1 << HumanoidArm.RIGHT.ordinal()) != 0) {
-            solveArm(rightArm, false, slim, right, pad, rig, LocalRig.Slot.RIGHT_ARM, LocalRig.Slot.RIGHT_FOREARM);
+            solveArm(rightArm, false, slim, right, bend, down, pad, rig, LocalRig.Slot.RIGHT_ARM,
+                    LocalRig.Slot.RIGHT_FOREARM);
         }
         if ((mask & 1 << HumanoidArm.LEFT.ordinal()) != 0) {
-            solveArm(leftArm, true, slim, left, pad, rig, LocalRig.Slot.LEFT_ARM, LocalRig.Slot.LEFT_FOREARM);
+            solveArm(leftArm, true, slim, left, bend, down, pad, rig, LocalRig.Slot.LEFT_ARM,
+                    LocalRig.Slot.LEFT_FOREARM);
         }
     }
 
+    /**
+     * Columns = rig-local images of the model axes under the whole-player + stance transforms {@link #compute} applies
+     * after the solve (probe rig run through them: custom {@link Stance}s included).
+     */
+    private static Matrix3d modelAxes(LivingEntity victim, double[] whole, float pt) {
+        LocalRig probe = new LocalRig();
+        // toLocalPoint's linear part
+        Obb unit = new Obb(Vec3.ZERO, new Vec3(-1, 0, 0), new Vec3(0, -1, 0), new Vec3(0, 0, -1), Vec3.ZERO,
+                HitboxPart.TORSO);
+        for (LocalRig.Slot slot : LocalRig.SLOTS) {
+            slot.set(probe, unit);
+        }
+        applyWhole(probe, whole);
+        Stance s = AhfStances.active(victim);
+        if (s != null) {
+            s.apply(victim, probe, pt);
+        } else {
+            applyVanillaTilt(victim, probe, pt);
+        }
+        Obb o = probe.torso;
+        return new Matrix3d(o.axisX().x, o.axisX().y, o.axisX().z, o.axisY().x, o.axisY().y, o.axisY().z,
+                o.axisZ().x, o.axisZ().y, o.axisZ().z);
+    }
+
     /** Held item frames of the posed (pre-solve) arms. */
-    private static AhfHooks.HandFrame handFrame(Part rightArm, Part leftArm, Matrix4d waist, double[][] items,
-                                                boolean slim) {
+    private static AhfHooks.HandFrame handFrame(LivingEntity e, Part head, Part body, Part rightArm, Part leftArm,
+                                                Matrix4d waist, double[][] items, boolean slim, double[] whole,
+                                                float pt) {
+        Part[] parts = {head, body, rightArm, leftArm};
         return new AhfHooks.HandFrame() {
+            private Matrix3d axes;
+
+            @Override
+            public Matrix4f upper(Matrix4f out) {
+                return out.set(new Matrix4d().scaling(1.0 / 16.0).mul(waist).scale(16.0));
+            }
+
+            @Override
+            public float[] part(int bone, float[] out) {
+                Part p = parts[bone];
+                out[0] = (float) p.x;
+                out[1] = (float) p.y;
+                out[2] = (float) p.z;
+                out[3] = (float) p.xRot;
+                out[4] = (float) p.yRot;
+                out[5] = (float) p.zRot;
+                return out;
+            }
+
+            @Override
+            public Vector3f toModel(Vector3f dir) {
+                if (axes == null) {
+                    axes = modelAxes(e, whole, pt);
+                }
+                // rig local: x = (-cos, 0, -sin) yaw, z = front (-sin, 0, cos) (HitboxDebugRenderer.frame)
+                double yaw = Math.toRadians(Mth.rotLerp(pt, e.yBodyRotO, e.yBodyRot));
+                double c = Math.cos(yaw), s = Math.sin(yaw);
+                Vector3d local = new Vector3d(-c * dir.x - s * dir.z, dir.y, -s * dir.x + c * dir.z);
+                axes.transformTranspose(local);
+                return dir.set(local);
+            }
+
             @Override
             public Matrix4f heldItem(HumanoidArm arm, Matrix4f out) {
                 boolean r = arm == HumanoidArm.RIGHT;
@@ -509,13 +598,17 @@ public final class HumanoidRig {
         };
     }
 
-    private static void solveArm(Part a, boolean left, boolean slim, Vector3f target, double pad, LocalRig rig,
-                                 LocalRig.Slot upper, LocalRig.Slot lower) {
+    private static void solveArm(Part a, boolean left, boolean slim, Vector3f target, Matrix4f bend, Vector3f down,
+                                 double pad, LocalRig rig, LocalRig.Slot upper, LocalRig.Slot lower) {
         ArmSolver.Landmarks lm = ArmSolver.Landmarks.vanilla(left, slim);
         Matrix4f u = new Matrix4f();
         Matrix4f l = new Matrix4f();
-        SOLVER.get().solve((float) a.x, (float) a.y, (float) a.z, (float) a.xRot, (float) a.yRot, (float) a.zRot, lm,
-                left, target, (float) a.bendAxis, (float) a.bend, u, l);
+        Matrix4f unbend = new Matrix4f(bend).invertAffine();
+        unbend.transformPosition(target);
+        SOLVER.get().solve((float) a.x, (float) a.y, (float) a.z, lm, target,
+                ArmSolver.hangPole(down, left, unbend, new Vector3f()), u, l);
+        u.mulLocal(bend);
+        l.mulLocal(bend);
         ArmSolver.partFrames(lm, u, l, u, l);
         upper.set(rig, toObb(a, pxFrame(u), false, pad));
         lower.set(rig, toObb(a, pxFrame(l), true, pad));
@@ -527,13 +620,13 @@ public final class HumanoidRig {
     }
 
     /**
-     * Skin model of {@code p}'s profile textures. FIXME no textures property (offline, fake players) => wide; vanilla
-     * picks a default skin, slim for some UUIDs.
+     * Skin model of {@code p}'s profile textures; none (offline, fake players) => vanilla's default skin of the UUID
+     * ({@code DefaultPlayerSkin}: 18 skins, first 9 slim).
      */
     private static boolean slim(Player p) {
         Property tex = p.getGameProfile().getProperties().get("textures").stream().findFirst().orElse(null);
         if (tex == null) {
-            return false;
+            return Math.floorMod(p.getUUID().hashCode(), 18) < 9;
         }
         return SLIM.computeIfAbsent(tex.getValue(), v -> {
             JsonObject skin = JsonParser.parseString(new String(Base64.getDecoder().decode(v), StandardCharsets.UTF_8))
@@ -582,7 +675,11 @@ public final class HumanoidRig {
             }
         }
         double lie = GunPoses.lie(e, 1.0F);
+        boolean armsFree = GunPoses.armsFree(e);
         for (int b = 0; b < parts.length; b++) {
+            if (armsFree && (b == PoseClip.RIGHT_ARM || b == PoseClip.LEFT_ARM)) {
+                continue;
+            }
             GunPoses.adjust(e, 1.0F, lie, b, v[b], null);
             parts[b].set(v[b]);
         }
@@ -1259,6 +1356,11 @@ public final class HumanoidRig {
             this.y = py;
             this.z = pz;
             this.limb = limb;
+        }
+
+        /** 3 px arm cube: inner face kept, {@code shift} = px the box origin moves (right arm 1). */
+        Part slim(double shift) {
+            return new Part(ox + shift, oy, oz, sx - 1.0, sy, sz, x, y, z, limb);
         }
 
         double[] channels(double[] v) {

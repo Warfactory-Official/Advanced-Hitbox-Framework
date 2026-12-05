@@ -16,6 +16,9 @@ public final class AhfConfig {
     private static volatile double limbBoxPadding = 0.02;
     private static volatile boolean hitboxDebug = false;
     private static volatile boolean gunArmPose = true;
+    private static volatile boolean fullOverride = false;
+    /** Client: the connected server's {@link #fullOverride}. */
+    private static volatile boolean remoteFullOverride = false;
     private static volatile HitRegMode hitRegistrationMode = HitRegMode.PRECISE;
 
     private static volatile double envelopeReachHStanding = 0.4;
@@ -138,6 +141,22 @@ public final class AhfConfig {
 
     static void setGunArmPose(boolean v) {
         gunArmPose = v;
+    }
+
+    /**
+     * Players without a consumer pose set play the built-in unarmed set over the vanilla limb animation, rig and
+     * render. Server setting: {@code clientSide} => the value the server sent.
+     */
+    public static boolean fullOverride(boolean clientSide) {
+        return clientSide ? remoteFullOverride : fullOverride;
+    }
+
+    static void setFullOverride(boolean v) {
+        fullOverride = v;
+    }
+
+    public static void setRemoteFullOverride(boolean v) {
+        remoteFullOverride = v;
     }
 
     public static HitRegMode hitRegistrationMode() {

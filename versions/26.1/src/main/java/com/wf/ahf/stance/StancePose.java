@@ -69,6 +69,10 @@ public final class StancePose {
     private double fromCrouch;
     private boolean crouchBones;
     private double scale = 1.0;
+    /** Walk speed at which a KNEEL lower clip fully replaces the kneel leg deltas. */
+    static final double KNEEL_GAIT_SPEED = 0.15;
+    /** KNEEL: weight of the pose set's walking lower clip over this pose's leg deltas. */
+    private double legGait;
     /** DOWNED crawl input: walk speed, walk position, {@code StanceState.WALK_*}. */
     private double gaitSpeed;
     private double gaitPos;
@@ -105,6 +109,12 @@ public final class StancePose {
      */
     public StancePose(Posture posture, double lean, double height, double side, int rollDir, double rollT,
                       boolean libraryLying) {
+        this(posture, lean, height, side, rollDir, rollT, libraryLying, false);
+    }
+
+    /** @param unarmed lying clip = the built-in unarmed set's */
+    public StancePose(Posture posture, double lean, double height, double side, int rollDir, double rollT,
+                      boolean libraryLying, boolean unarmed) {
         this.posture = posture;
         this.libraryLying = libraryLying;
         this.roll = -lean * Math.toRadians(StanceLogic.LEAN_MAX_DEGREES);
@@ -120,8 +130,10 @@ public final class StancePose {
                 step(side, StanceClips.KNEEL_STEP);
             }
             case PRONE -> {
-                levels(height, Posture.PRONE.minLevel(), null, StanceClips.PRONE_HIGH);
-                lieOnSide(side);
+                levels(height, Posture.PRONE.minLevel(), null,
+                        !libraryLying ? StanceClips.PRONE_HIGH
+                                : unarmed ? StanceClips.PRONE_HIGH_UNARMED : StanceClips.PRONE_HIGH_LIBRARY);
+                lieOnSide(side, unarmed);
                 if (rollDir != 0) {
                     StanceClips.add(StanceClips.PRONE_ROLL, rollT * StanceClips.PRONE_ROLL.endTick, 1.0, rollDir < 0,
                             delta);
@@ -155,12 +167,17 @@ public final class StancePose {
             return null;
         }
         StancePose pose = new StancePose(eff, lean, height, side, s.rollDir(), s.rollProgress(partialTick),
-                eff == Posture.PRONE && GunPoses.libraryLying(p));
+                eff == Posture.PRONE && GunPoses.libraryLying(p), GunPoses.set(p) == GunPoses.UNARMED);
         pose.lie = lie;
         pose.gait(p.level().isClientSide() ? p.walkAnimation.speed(partialTick) : GunPoses.walkSpeed(p),
                 p.level().isClientSide() ? p.walkAnimation.position(partialTick) : GunPoses.walkPos(p),
                 GunPoses.walkDir(p));
         pose.scale = p.getScale();
+        if (eff == Posture.KNEEL) {
+            GunPoses.Selection sel = GunPoses.select(p, (float) Math.min(pose.gaitSpeed, 1.0));
+            pose.legGait = sel == null || sel.lower() == null ? 0.0
+                    : smooth(Math.min(pose.gaitSpeed / KNEEL_GAIT_SPEED, 1.0));
+        }
         if (climb > 0.0) {
             PoseClip c = StanceClips.CLIMB;
             double f = Mth.lerp(partialTick, p.yOld, p.getY()) / CLIMB_CYCLE;
@@ -186,7 +203,8 @@ public final class StancePose {
             double crouch = Replay.ownerPredicts(p, s) ? 0.0
                     : (from == Posture.KNEEL ? 1.0 : 0.0) - (p.isCrouching() ? 1.0 : 0.0);
             pose.leaving(new StancePose(from, from.leans() ? lean : 0.0, s.fromHeight(), s.fromSide(), 0, 0.0,
-                    from == Posture.PRONE && GunPoses.hasLying(p)), smooth(blend), crouch,
+                    from == Posture.PRONE && GunPoses.hasLying(p), GunPoses.set(p) == GunPoses.UNARMED),
+                    smooth(blend), crouch,
                     GunPoses.select(p, Math.min(GunPoses.walkSpeed(p), 1.0F)) == null);
         }
         pose.lifting = blend < 1.0 || eff == Posture.PRONE || queued;
@@ -248,8 +266,12 @@ public final class StancePose {
         StanceClips.add(right, Math.abs(side) * right.endTick, 1.0, side < 0, delta);
     }
 
-    private void lieOnSide(double side) {
-        StanceClips.add(StanceClips.PRONE_SIDE, Double.NaN, PoseClip.fadeIn(Math.abs(side), 1), side < 0, delta);
+    private void lieOnSide(double side, boolean unarmed) {
+        boolean left = side < 0;
+        PoseClip clip = !libraryLying ? StanceClips.PRONE_SIDE
+                : unarmed ? left ? StanceClips.PRONE_SIDE_LEFT_UNARMED : StanceClips.PRONE_SIDE_UNARMED
+                : left ? StanceClips.PRONE_SIDE_LEFT_LIBRARY : StanceClips.PRONE_SIDE_LIBRARY;
+        StanceClips.add(clip, Double.NaN, PoseClip.fadeIn(Math.abs(side), 1), left && !libraryLying, delta);
     }
 
     /** Body drop, blocks (PA {@code body} y down). */
@@ -440,19 +462,20 @@ public final class StancePose {
             downed(bone, v);
         }
         int o = bone * CH;
-        v[0] += delta[o];
-        v[1] += delta[o + 1];
-        v[2] += delta[o + 2];
+        double w = leg ? 1.0 - legGait : 1.0;
+        v[0] += w * delta[o];
+        v[1] += w * delta[o + 1];
+        v[2] += w * delta[o + 2];
         if (delta[o + 3] != 0.0 || delta[o + 4] != 0.0 || delta[o + 5] != 0.0) {
             // Parent frame: Euler add would turn a clip's lean with the gun hold's yaw (bladed torso leans sideways).
-            eulerZYX(new Quaterniond().rotationZYX(delta[o + 5], delta[o + 4], delta[o + 3])
+            eulerZYX(new Quaterniond().slerp(new Quaterniond().rotationZYX(delta[o + 5], delta[o + 4], delta[o + 3]), w)
                     .mul(new Quaterniond().rotationZYX(v[5], v[4], v[3])), v);
         }
         if (roll != 0.0 && leg) {
             v[5] -= roll;
         }
-        v[PoseClip.BEND_AXIS] += delta[o + PoseClip.BEND_AXIS];
-        v[PoseClip.BEND] += delta[o + PoseClip.BEND];
+        v[PoseClip.BEND_AXIS] += w * delta[o + PoseClip.BEND_AXIS];
+        v[PoseClip.BEND] += w * delta[o + PoseClip.BEND];
     }
 
     /**

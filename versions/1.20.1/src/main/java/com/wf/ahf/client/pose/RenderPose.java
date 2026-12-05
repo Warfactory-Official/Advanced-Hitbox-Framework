@@ -43,6 +43,8 @@ public final class RenderPose {
     /** Whole-player + item channels of the frame ({@link PoseClip#BONES} order). */
     private static final double[][] WHOLE = new double[PoseClip.BONES.length][CH];
     private static final double[][] V = new double[PoseClip.BONES.length][CH];
+    private static final double[][] ARMS = new double[2][CH];
+    private static final float[] TURN = new float[2];
     /** First-person hands: vanilla pose. */
     public static boolean firstPerson;
 
@@ -210,7 +212,21 @@ public final class RenderPose {
         bend(bends, BodyRenderer.LEFT_ARM, V[PoseClip.LEFT_ARM]);
         bend(bends, BodyRenderer.RIGHT_LEG, V[PoseClip.RIGHT_LEG]);
         bend(bends, BodyRenderer.LEFT_LEG, V[PoseClip.LEFT_LEG]);
+        boolean armsFree = sel != null && GunPoses.armsFree(e);
+        if (armsFree) {
+            System.arraycopy(V[PoseClip.RIGHT_ARM], 0, ARMS[0], 0, CH);
+            System.arraycopy(V[PoseClip.LEFT_ARM], 0, ARMS[1], 0, CH);
+        }
         layers(V, true);
+        if (armsFree) {
+            System.arraycopy(ARMS[0], 0, V[PoseClip.RIGHT_ARM], 0, CH);
+            System.arraycopy(ARMS[1], 0, V[PoseClip.LEFT_ARM], 0, CH);
+        }
+        if (AhfHooks.headTurn(e, TURN)) {
+            V[PoseClip.HEAD][3] += TURN[0];
+            V[PoseClip.HEAD][5] += TURN[1];
+        }
+        PoseClip.socket(V, ((BodyRenderer.SlimArms) m).ahf$slim());
         write(m.head, V[PoseClip.HEAD]);
         write(m.body, V[PoseClip.TORSO]);
         write(m.rightArm, V[PoseClip.RIGHT_ARM]);

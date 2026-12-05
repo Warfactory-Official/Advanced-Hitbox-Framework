@@ -37,6 +37,11 @@ public final class AhfNetwork {
                 .decoder(HitAuthorityPacket::decode)
                 .consumerMainThread((p, ctx) -> p.handleClient())
                 .add();
+        CHANNEL.messageBuilder(FullOverridePacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder((p, buf) -> buf.writeBoolean(p.on()))
+                .decoder(buf -> new FullOverridePacket(buf.readBoolean()))
+                .consumerMainThread((p, ctx) -> p.handleClient())
+                .add();
         CHANNEL.messageBuilder(StanceRollPacket.class, id++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder((p, buf) -> buf.writeByte(p.dir()))
                 .decoder(buf -> new StanceRollPacket(buf.readByte()))
@@ -83,7 +88,9 @@ public final class AhfNetwork {
         CHANNEL.send(PacketDistributor.TRACKING_ENTITY.with(() -> entity), packet);
     }
 
-    public static void sendHitAuthority(ServerPlayer player) {
+    /** Server settings clients act on: login, config reload. */
+    public static void sendSettings(ServerPlayer player) {
         sendToPlayer(player, new HitAuthorityPacket(AhfConfig.useClientPose()));
+        sendToPlayer(player, new FullOverridePacket(AhfConfig.fullOverride(false)));
     }
 }

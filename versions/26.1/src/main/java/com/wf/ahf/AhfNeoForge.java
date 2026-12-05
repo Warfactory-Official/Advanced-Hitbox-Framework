@@ -1,5 +1,10 @@
 package com.wf.ahf;
 
+import com.wf.ahf.pose.GunPoses;
+import com.wf.ahf.pose.PoseLibrary;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import com.wf.ahf.client.AhfKeybinds;
 import com.wf.ahf.config.AhfConfig;
 import com.wf.ahf.config.AhfConfigSpec;
@@ -30,6 +35,11 @@ public final class AhfNeoForge {
         modBus.addListener(AhfNeoForge::onConfig);
         AhfNetwork.register(modBus);
         AhfStance.ATTACHMENTS.register(modBus);
+        try (InputStream in = AhfNeoForge.class.getResourceAsStream("/assets/ahf/animations/unarmed.glb")) {
+            PoseLibrary.register(GunPoses.UNARMED, in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         AhfStances.register(PostureStance.UPRIGHT);
         AhfStances.register(PostureStance.LYING);
         AhfHooks.addGunAimProgress(0, e -> e instanceof Player p ? AhfStance.adsProgress(p) : Double.NaN);
@@ -49,7 +59,7 @@ public final class AhfNeoForge {
         RigSpecIO.reload(FMLPaths.CONFIGDIR.get());
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server != null) {
-            server.execute(() -> server.getPlayerList().getPlayers().forEach(AhfNetwork::sendHitAuthority));
+            server.execute(() -> server.getPlayerList().getPlayers().forEach(AhfNetwork::sendSettings));
         }
     }
 }

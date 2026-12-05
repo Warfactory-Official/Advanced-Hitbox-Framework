@@ -26,7 +26,7 @@ public final class AhfServerEvents {
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            AhfNetwork.sendHitAuthority(player);
+            AhfNetwork.sendSettings(player);
         }
     }
 

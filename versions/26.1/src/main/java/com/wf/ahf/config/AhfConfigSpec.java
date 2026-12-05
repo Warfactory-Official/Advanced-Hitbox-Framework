@@ -20,6 +20,7 @@ public final class AhfConfigSpec {
     private static final ModConfigSpec.BooleanValue RIGGED_LIMB_BOXES;
     private static final ModConfigSpec.DoubleValue LIMB_BOX_PADDING;
     private static final ModConfigSpec.BooleanValue GUN_ARM_POSE;
+    private static final ModConfigSpec.BooleanValue FULL_OVERRIDE;
     private static final ModConfigSpec.BooleanValue ANIMATED_HITBOXES;
 
     private static final ModConfigSpec.EnumValue<HitRegMode> HIT_REGISTRATION_MODE;
@@ -80,6 +81,10 @@ public final class AhfConfigSpec {
                 .defineInRange("limbBoxPadding", AhfConfig.limbBoxPadding(), 0.0, 0.5);
         GUN_ARM_POSE = b.comment("Held gun -> hold/ADS arm pose; false => bow pose.")
                 .define("gunArmPose", AhfConfig.gunArmPose());
+        FULL_OVERRIDE = b.comment("Players without a held pose set (unarmed, tools) play the built-in unarmed animation set",
+                        "(knees, elbows, torso) in place of the vanilla limb swing: drawn pose and hitboxes. Server setting,",
+                        "sent to clients.")
+                .define("fullOverride", AhfConfig.fullOverride(false));
         ANIMATED_HITBOXES = b.comment("PlayerAnimator bones drive hitboxes. Reaches the server only via the client",
                         "pose stream => turns streaming on under SERVER authority too; same client trust as CLIENT_HINT.")
                 .define("animatedHitboxes", AhfConfig.animatedHitboxes());
@@ -176,6 +181,7 @@ public final class AhfConfigSpec {
         AhfConfig.setRiggedLimbBoxes(RIGGED_LIMB_BOXES.get());
         AhfConfig.setLimbBoxPadding(LIMB_BOX_PADDING.get());
         AhfConfig.setGunArmPose(GUN_ARM_POSE.get());
+        AhfConfig.setFullOverride(FULL_OVERRIDE.get());
         AhfConfig.setAnimatedHitboxes(ANIMATED_HITBOXES.get());
 
         AhfConfig.setHitRegistrationMode(HIT_REGISTRATION_MODE.get());

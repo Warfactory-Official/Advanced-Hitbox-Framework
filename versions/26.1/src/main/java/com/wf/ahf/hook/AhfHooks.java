@@ -30,6 +30,7 @@ public final class AhfHooks {
     private static volatile Function<LivingEntity, Identifier>[] poseSet = new Function[0];
     private static volatile Function<LivingEntity, Vector3fc>[] itemOffset = new Function[0];
     private static volatile HandTargets[] handTargets = new HandTargets[0];
+    private static volatile HeadTurn[] headTurn = new HeadTurn[0];
     private static volatile HeldOutline[] heldOutline = new HeldOutline[0];
     private static volatile RigPose[] rigPose = new RigPose[0];
 
@@ -219,6 +220,18 @@ public final class AhfHooks {
 
         /** Slim (3 px) arms: skin model of the profile's textures. */
         boolean slim();
+
+        /** Upper-body (waist) bend the head + arms ride: model space, blocks. */
+        Matrix4f upper(Matrix4f out);
+
+        /**
+         * Posed part channels {@code x, y, z} (px), {@code xRot, yRot, zRot}; {@code bone} = {@code PoseClip} HEAD /
+         * TORSO / RIGHT_ARM / LEFT_ARM.
+         */
+        float[] part(int bone, float[] out);
+
+        /** World direction -> model space (body yaw, whole-player + stance transforms), in place. */
+        Vector3f toModel(Vector3f dir);
     }
 
     public static boolean isHeldGun(ItemStack stack) {
@@ -240,6 +253,26 @@ public final class AhfHooks {
             }
         }
         return false;
+    }
+
+    /** Head turn added over the posed head (cheek weld), drawn pose + rig. First provider answering wins. */
+    public static synchronized void addHeadTurn(HeadTurn provider) {
+        headTurn = append(headTurn, provider);
+    }
+
+    /** {@code out}: pitch, roll (rad, added to the head part's {@code xRot} / {@code zRot}); false => none. */
+    public static boolean headTurn(LivingEntity e, float[] out) {
+        for (HeadTurn p : headTurn) {
+            if (p.turn(e, out)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @FunctionalInterface
+    public interface HeadTurn {
+        boolean turn(LivingEntity e, float[] out);
     }
 
     public static float gunAimProgress(LivingEntity e) {

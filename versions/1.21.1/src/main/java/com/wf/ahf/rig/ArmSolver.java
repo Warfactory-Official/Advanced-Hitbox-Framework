@@ -14,8 +14,7 @@ import org.joml.Vector3fc;
 public final class ArmSolver {
     private static final float REACH_EPSILON = 1e-4F;
     private static final float MAX_REACH_FRACTION = 0.97F;
-    /** Default-pole length added to the authored elbow offset (blocks): straight authored arm => default side. */
-    private static final float POLE_DEFAULT_SHARE = 0.02F;
+    private static final Vector3fc UNIT_Y = new Vector3f(0, 1, 0);
 
     /** Arm cube landmarks, part px: centre x / z, shoulder top, elbow = cube centre (body joint), wrist = fist end. */
     public record Landmarks(float centerX, float centerZ, float shoulderY, float elbowY, float wristY) {
@@ -26,16 +25,7 @@ public final class ArmSolver {
         }
     }
 
-    private final Matrix4f arm = new Matrix4f();
-    private final Matrix4f bent = new Matrix4f();
-    private final Quaternionf bendQ = new Quaternionf();
     private final Vector3f shoulder = new Vector3f();
-    private final Vector3f elbow = new Vector3f();
-    private final Vector3f restHand = new Vector3f();
-    private final Vector3f authored = new Vector3f();
-    private final Vector3f line = new Vector3f();
-    private final Vector3f pole = new Vector3f();
-    private final Vector3f poleDefault = new Vector3f();
     private final Vector3f pu = new Vector3f();
     private final Vector3f pl = new Vector3f();
     private final Vector3f d1 = new Vector3f();
@@ -49,40 +39,61 @@ public final class ArmSolver {
     private final Matrix3f r = new Matrix3f();
     private final Matrix3f qm = new Matrix3f();
 
+    private static final float ELBOW_OUT = 0.6F;
+
     /**
-     * Arm part {@code T(x, y, z) Rz Ry Rx} (px, rad) with the clip's elbow bend {@code (bendAxis, bend)} (forearm turned
-     * about {@code (cos -axis, 0, sin -axis)} at the elbow) -> joint frames {@code upper} (origin shoulder top),
-     * {@code lower} (origin elbow) reaching {@code target}. Pole = authored elbow off the shoulder -> authored hand line
-     * (+ a little of the default: straight arms) => the solve keeps the clip's elbow.
+     * Elbow pole of a hanging arm: world down ({@code down}, model space) + outward (right arm at model {@code -X}),
+     * turned into the solve frame by {@code toSolve}. Drawn arms + server rig share it.
      */
-    public void solve(float x, float y, float z, float xRot, float yRot, float zRot, Landmarks lm, boolean left,
-                      Vector3fc target, float bendAxis, float bend, Matrix4f upper, Matrix4f lower) {
-        arm.translation(x / 16F, y / 16F, z / 16F).rotateZYX(zRot, yRot, xRot);
-        arm.transformPosition(lm.centerX() / 16F, lm.shoulderY() / 16F, lm.centerZ() / 16F, shoulder);
-        arm.transformPosition(lm.centerX() / 16F, lm.elbowY() / 16F, lm.centerZ() / 16F, elbow);
-        arm.transformPosition(lm.centerX() / 16F, lm.wristY() / 16F, lm.centerZ() / 16F, restHand);
-        upper.set(arm).setTranslation(shoulder);
-        lower.set(arm).setTranslation(elbow);
-        float axis = -bendAxis;
-        bent.set(arm).translate(lm.centerX() / 16F, lm.elbowY() / 16F, lm.centerZ() / 16F)
-                .rotate(bendQ.identity().rotateAxis(bend, (float) Math.cos(axis), 0, (float) Math.sin(axis)))
-                .transformPosition(0, (lm.wristY() - lm.elbowY()) / 16F, 0, authored);
-        // Model space: +Y down, -Z forward, right arm at -X => default elbows down and outward.
-        pole.set(left ? 0.6F : -0.6F, 1, -0.3F).normalize(poleDefault);
-        authored.sub(shoulder, line);
-        elbow.sub(shoulder, pole);
-        if (line.lengthSquared() > 1e-10F) {
-            line.normalize();
-            pole.fma(-pole.dot(line), line);
+    public static Vector3f hangPole(Vector3fc down, boolean left, Matrix4fc toSolve, Vector3f out) {
+        return toSolve.transformDirection(out.set(down).normalize().add(left ? ELBOW_OUT : -ELBOW_OUT, 0, 0));
+    }
+
+    /**
+     * Arm part pivot {@code (x, y, z)} px -> joint frames {@code upper} (origin part pivot: shoulder stays in the chest
+     * socket), {@code lower} (origin elbow) reaching {@code target}; elbow on {@code pole}'s side of the shoulder ->
+     * hand line. Frames built from the solved triangle alone: hinge axis = part x = triangle normal, forearm flexes
+     * toward part {@code -z}. Incoming arm rotation carried no further: twist inherited from a clip turned the forearm
+     * through the upper arm when the clip pole crossed the line (support hand flipping while walking).
+     */
+    public void solve(float x, float y, float z, Landmarks lm, Vector3fc target, Vector3fc pole, Matrix4f upper,
+                      Matrix4f lower) {
+        shoulder.set(x / 16F, y / 16F, z / 16F);
+        d1.set(lm.centerX() / 16F, lm.elbowY() / 16F, lm.centerZ() / 16F);
+        float l1 = d1.length(), l2 = (lm.wristY() - lm.elbowY()) / 16F;
+        target.sub(shoulder, dir);
+        float d = dir.length();
+        if (d < 1e-6F) {
+            dir.set(0, 1, 0);
+        } else {
+            dir.div(d);
         }
-        pole.fma(POLE_DEFAULT_SHARE, poleDefault);
-        twoBone(upper, lower, restHand, target, shoulder, pole);
+        float minimumReach = Math.abs(l1 - l2) + REACH_EPSILON;
+        d = Math.max(minimumReach, Math.min(d, (l1 + l2) * MAX_REACH_FRACTION));
+        perp.set(pole).fma(-pole.dot(dir), dir);
+        if (perp.lengthSquared() < 1e-12F) {
+            perp.set(dir.y, -dir.x, 0);
+        }
+        perp.normalize();
+        float a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+        float h = (float) Math.sqrt(Math.max(l1 * l1 - a * a, 0));
+        e.set(shoulder).fma(a, dir).fma(h, perp);
+        solvedHand.set(shoulder).fma(d, dir);
+        dir.cross(perp, pu).normalize();
+        e.sub(shoulder, t).normalize();
+        pu.cross(t, pl);
+        // pivot -> elbow is off the part y by the cube centre x
+        r.set(pu, t, pl).rotate(q.rotationTo(d1.normalize(), UNIT_Y));
+        upper.identity().set3x3(r).setTranslation(shoulder);
+        solvedHand.sub(e, t).normalize();
+        pu.cross(t, pl);
+        lower.identity().set3x3(r.set(pu, t, pl)).setTranslation(e);
     }
 
     /** Joint frames of {@link #solve} -> arm part space (part px -> model blocks). */
     public static void partFrames(Landmarks lm, Matrix4fc upper, Matrix4fc lower, Matrix4f upperPart,
                                   Matrix4f lowerPart) {
-        upperPart.set(upper).translate(-lm.centerX() / 16F, -lm.shoulderY() / 16F, -lm.centerZ() / 16F);
+        upperPart.set(upper);
         lowerPart.set(lower).translate(-lm.centerX() / 16F, -lm.elbowY() / 16F, -lm.centerZ() / 16F);
     }
 

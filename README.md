@@ -3,7 +3,37 @@
 Posed per-limb OBB rig + hit-part classification (`HitboxPart`) for humanoid `LivingEntity` targets.
 
 | Minecraft | Loader | Project | Status |
-|---|---|---|---|
+|---[AhfConfig.java](common/src/main/java/com/wf/ahf/config/AhfConfig.java)
+[AhfConfigSpec.java](versions/1.20.1/src/main/java/com/wf/ahf/config/AhfConfigSpec.java)
+[AhfConfigSpec.java](versions/1.21.1/src/main/java/com/wf/ahf/config/AhfConfigSpec.java)
+[AhfConfigSpec.java](versions/26.1/src/main/java/com/wf/ahf/config/AhfConfigSpec.java)
+[AhfForge.java](versions/1.20.1/src/main/java/com/wf/ahf/AhfForge.java)
+[AhfNeoForge.java](versions/1.21.1/src/main/java/com/wf/ahf/AhfNeoForge.java)
+[AhfNeoForge.java](versions/26.1/src/main/java/com/wf/ahf/AhfNeoForge.java)
+[AhfNetwork.java](versions/1.20.1/src/main/java/com/wf/ahf/network/AhfNetwork.java)
+[AhfNetwork.java](versions/1.21.1/src/main/java/com/wf/ahf/network/AhfNetwork.java)
+[AhfNetwork.java](versions/26.1/src/main/java/com/wf/ahf/network/AhfNetwork.java)
+[AhfServerEvents.java](versions/1.20.1/src/main/java/com/wf/ahf/AhfServerEvents.java)
+[AhfServerEvents.java](versions/1.21.1/src/main/java/com/wf/ahf/AhfServerEvents.java)
+[AhfServerEvents.java](versions/26.1/src/main/java/com/wf/ahf/AhfServerEvents.java)
+[ArmSolver.java](versions/1.20.1/src/main/java/com/wf/ahf/rig/ArmSolver.java)
+[ArmSolver.java](versions/1.21.1/src/main/java/com/wf/ahf/rig/ArmSolver.java)
+[ArmSolver.java](versions/26.1/src/main/java/com/wf/ahf/rig/ArmSolver.java)
+[GunPoses.java](versions/1.20.1/src/main/java/com/wf/ahf/pose/GunPoses.java)
+[GunPoses.java](versions/1.21.1/src/main/java/com/wf/ahf/pose/GunPoses.java)
+[GunPoses.java](versions/26.1/src/main/java/com/wf/ahf/pose/GunPoses.java)
+[HumanoidRig.java](versions/1.20.1/src/main/java/com/wf/ahf/rig/HumanoidRig.java)
+[HumanoidRig.java](versions/1.21.1/src/main/java/com/wf/ahf/rig/HumanoidRig.java)
+[HumanoidRig.java](versions/26.1/src/main/java/com/wf/ahf/rig/HumanoidRig.java)
+[PoseClip.java](common/src/main/java/com/wf/ahf/pose/PoseClip.java)
+[RenderPose.java](versions/1.20.1/src/main/java/com/wf/ahf/client/pose/RenderPose.java)
+[RenderPose.java](versions/1.21.1/src/main/java/com/wf/ahf/client/pose/RenderPose.java)
+[RenderPose.java](versions/26.1/src/main/java/com/wf/ahf/client/pose/RenderPose.java)
+[stance.glb](common/src/main/resources/assets/ahf/animations/stance.glb)
+[StanceClips.java](common/src/main/java/com/wf/ahf/stance/StanceClips.java)
+[StancePose.java](versions/1.20.1/src/main/java/com/wf/ahf/stance/StancePose.java)
+[StancePose.java](versions/1.21.1/src/main/java/com/wf/ahf/stance/StancePose.java)
+[StancePose.java](versions/26.1/src/main/java/com/wf/ahf/stance/StancePose.java)|---|---|---|
 | 1.21.1 | NeoForge | `:1.21.1` | maintained (reference) |
 | 1.20.1 | Forge | `:1.20.1` | parity; TACZ hooks wired |
 | 26.1 | NeoForge | `:26.1` | parity minus PlayerAnimator compat (no 26.x build) |
