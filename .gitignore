@@ -13,3 +13,6 @@ run/
 .DS_Store
 .claude/
 docs/
+logs/
+*.log
+*.log.gz
