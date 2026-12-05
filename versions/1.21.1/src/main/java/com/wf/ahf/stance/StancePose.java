@@ -190,7 +190,10 @@ public final class StancePose {
         if (blend < 1.0) {
             Posture from = s.from();
             boolean back = s.transitionReversed();
-            PoseClip t = back ? StanceClips.transition(eff, from) : StanceClips.transition(from, eff);
+            // eff's level: target (level set after the posture), or the height a reversal restored
+            double level = Math.max(height, s.effectiveLevel());
+            PoseClip t = back ? StanceClips.transition(eff, level, from, s.fromHeight())
+                    : StanceClips.transition(from, s.fromHeight(), eff, level);
             if (t != null) {
                 double u = back ? 1.0 - blend : blend;
                 pose.trans = t;

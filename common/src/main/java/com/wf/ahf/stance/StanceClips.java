@@ -28,6 +28,8 @@ final class StanceClips {
     static final PoseClip PRONE_SIDE_UNARMED, PRONE_SIDE_LEFT_UNARMED;
     /** By walk direction: forward, left, back, right ({@code StanceState.WALK_*}). */
     static final PoseClip[] DOWNED_CRAWL;
+    /** KNEEL <-> PRONE level 1. */
+    static final PoseClip KNEEL_TO_SIT, SIT_TO_KNEEL;
     /** [from][to] posture ordinal; null => none. */
     private static final PoseClip[][] TRANSITIONS = new PoseClip[Posture.VALUES.length][Posture.VALUES.length];
     private static final int[] MIRROR = {PoseClip.HEAD, PoseClip.TORSO, PoseClip.LEFT_ARM, PoseClip.RIGHT_ARM,
@@ -58,7 +60,9 @@ final class StanceClips {
                 need(d, "crawl_right")};
         CLIMB = need(read(manifest, "ladder"), "climb");
         Map<String, PoseClip> t = read(manifest, "transitions");
-        int found = 0;
+        KNEEL_TO_SIT = need(t, "kneel_to_sit");
+        SIT_TO_KNEEL = need(t, "sit_to_kneel");
+        int found = 2;
         for (Posture a : Posture.VALUES) {
             for (Posture b : Posture.VALUES) {
                 PoseClip c = t.get(a.name().toLowerCase(Locale.ROOT) + "_to_" + b.name().toLowerCase(Locale.ROOT));
@@ -67,12 +71,18 @@ final class StanceClips {
             }
         }
         if (found != t.size()) {
-            throw new IllegalStateException("transition clips not <posture>_to_<posture>: " + t.keySet());
+            throw new IllegalStateException("unknown transition clips: " + t.keySet());
         }
     }
 
-    /** {@code from} -> {@code to} clip; null => none. */
-    static PoseClip transition(Posture from, Posture to) {
+    /** {@code from} -> {@code to} clip at their levels; null => none. */
+    static PoseClip transition(Posture from, double fromLevel, Posture to, double toLevel) {
+        if (from == Posture.KNEEL && to == Posture.PRONE && toLevel > 0.5) {
+            return KNEEL_TO_SIT;
+        }
+        if (from == Posture.PRONE && fromLevel > 0.5 && to == Posture.KNEEL) {
+            return SIT_TO_KNEEL;
+        }
         return TRANSITIONS[from.ordinal()][to.ordinal()];
     }
 
