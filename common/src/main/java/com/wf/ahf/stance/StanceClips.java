@@ -22,10 +22,10 @@ final class StanceClips {
     private static final String DIR = "/assets/ahf/animations/";
     static final PoseClip STAND_LOW, STAND_MID, STEP, KNEEL_LOW, KNEEL, KNEEL_HIGH, KNEEL_STEP, PRONE_HIGH, PRONE_SIDE,
             PRONE_ROLL, DOWNED_IDLE, CLIMB;
-    /** Over a pose-library lying clip (delta from its rest pose): sitting, on the side (left != mirrored right: base asymmetric). */
-    static final PoseClip PRONE_HIGH_LIBRARY, PRONE_SIDE_LIBRARY, PRONE_SIDE_LEFT_LIBRARY;
+    /** Over a pose-library lying clip (delta from its rest pose): on the side (left != mirrored right: base asymmetric). */
+    static final PoseClip PRONE_SIDE_LIBRARY, PRONE_SIDE_LEFT_LIBRARY;
     /** Over the built-in unarmed lying clip. */
-    static final PoseClip PRONE_HIGH_UNARMED, PRONE_SIDE_UNARMED, PRONE_SIDE_LEFT_UNARMED;
+    static final PoseClip PRONE_SIDE_UNARMED, PRONE_SIDE_LEFT_UNARMED;
     /** By walk direction: forward, left, back, right ({@code StanceState.WALK_*}). */
     static final PoseClip[] DOWNED_CRAWL;
     /** [from][to] posture ordinal; null => none. */
@@ -48,10 +48,8 @@ final class StanceClips {
         PRONE_HIGH = need(m, "prone_high");
         PRONE_SIDE = need(m, "prone_side_right");
         PRONE_ROLL = need(m, "prone_roll_right");
-        PRONE_HIGH_LIBRARY = need(m, "prone_high_library");
         PRONE_SIDE_LIBRARY = need(m, "prone_side_right_library");
         PRONE_SIDE_LEFT_LIBRARY = need(m, "prone_side_left_library");
-        PRONE_HIGH_UNARMED = need(m, "prone_high_unarmed");
         PRONE_SIDE_UNARMED = need(m, "prone_side_right_unarmed");
         PRONE_SIDE_LEFT_UNARMED = need(m, "prone_side_left_unarmed");
         Map<String, PoseClip> d = read(manifest, "downed");

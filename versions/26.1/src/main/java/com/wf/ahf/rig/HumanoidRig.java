@@ -631,7 +631,7 @@ public final class HumanoidRig {
     }
 
     /**
-     * Server stand-in for the render's gun layers, layer order lower -> upper -> {@code empty} -> one-shot, then the
+     * Server stand-in for the render's gun layers, layer order lower -> upper -> {@code empty} -> one-shot -> PRONE level, then the
      * rotation layer. Strides by synced walk position ({@link GunPoses#phased}); other loops at rest frame. Bones = PA
      * order {@code head, torso, rightArm, leftArm, rightLeg, leftLeg}.
      */
@@ -652,6 +652,14 @@ public final class HumanoidRig {
         layer(sel.set(), sel.upper(), v, walk);
         layer(sel.set(), GunPoses.EMPTY, v, walk);
         GunPoses.applyOnce(e, v);
+        if (sel.lying()) {
+            double[][] sit = new double[v.length][];
+            for (int b = 0; b < v.length; b++) {
+                sit[b] = v[b].clone();
+            }
+            layer(sel.set(), sel.sit(), sit, walk);
+            GunPoses.level(e, 1.0F, sel, sit, v);
+        }
         Vector3fc offset = AhfHooks.itemOffset(e);
         if (offset != null) {
             for (double[] item : items) {

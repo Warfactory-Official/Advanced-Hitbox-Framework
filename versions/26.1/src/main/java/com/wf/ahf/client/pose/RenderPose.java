@@ -27,7 +27,7 @@ import java.util.Objects;
 
 /**
  * Drawn pose of stance + {@link GunPoses} sets over the vanilla pose, same arithmetic as {@link HumanoidRig}'s
- * server stand-in (layers lower -> upper -> empty -> one-shot -> rotation, then stance); lower / upper crossfade
+ * server stand-in (layers lower -> upper -> empty -> one-shot -> PRONE level -> rotation, then stance); lower / upper / sit crossfade
  * {@link PoseClip#FADE_TICKS} when their clip changes. Render thread. Submit pipeline: per avatar {@link #whole} +
  * {@link #item} at submit, {@link #parts} at every {@code setupAnim} (submit + draw) => frames cached per entity.
  */
@@ -63,10 +63,11 @@ public final class RenderPose {
         }
     }
 
-    private static final int LOWER = 0, UPPER = 1;
+    private static final int LOWER = 0, UPPER = 1, SIT = 2;
     private static final Int2ObjectOpenHashMap<Fade[]> FADES = new Int2ObjectOpenHashMap<>();
     private static final double[][] FROM = new double[PoseClip.BONES.length][CH];
     private static final double[][] TO = new double[PoseClip.BONES.length][CH];
+    private static final double[][] SAT = new double[PoseClip.BONES.length][CH];
 
     private static final class Frame {
         final LivingEntity entity;
@@ -92,12 +93,13 @@ public final class RenderPose {
                 if (FADES.size() > 256) {
                     FADES.clear();
                 }
-                f = new Fade[]{new Fade(), new Fade()};
+                f = new Fade[]{new Fade(), new Fade(), new Fade()};
                 FADES.put(e.getId(), f);
             }
             fades = f;
             fades[LOWER].track(sel == null ? null : sel.set(), sel == null ? null : sel.lower(), now);
             fades[UPPER].track(sel == null ? null : sel.set(), sel == null ? null : sel.upper(), now);
+            fades[SIT].track(sel == null ? null : sel.set(), sel == null ? null : sel.sit(), now);
         }
 
         boolean active() {
@@ -132,6 +134,13 @@ public final class RenderPose {
             if (sel != null) {
                 HumanoidRig.layer(sel.set(), GunPoses.EMPTY, v, walk);
                 GunPoses.applyOnce(entity, v, partialTick);
+                if (sel.lying()) {
+                    for (int b = 0; b < v.length; b++) {
+                        System.arraycopy(v[b], 0, SAT[b], 0, CH);
+                    }
+                    layer(fades[SIT], SAT, walk);
+                    GunPoses.level(entity, partialTick, sel, SAT, v);
+                }
                 Vector3fc offset = AhfHooks.itemOffset(entity);
                 if (offset != null) {
                     for (int item = PoseClip.RIGHT_ITEM; item <= PoseClip.LEFT_ITEM; item++) {

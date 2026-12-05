@@ -40,6 +40,8 @@ public final class StanceLogic {
     public static final double ROLL_DISTANCE = 1.0;
     /** Height / side easing, steps per tick. */
     public static final float STEP_RATE = 0.15F, SIDE_RATE = 0.2F;
+    /** PRONE level: A3 lie <-> sit clips 0.87 - 1.05 s. */
+    static final float PRONE_STEP_RATE = 0.05F;
     /** Posture transition, per tick: upright pair, into / out of lying ({@link #LIE_RATE} = tilt). */
     public static final float UPRIGHT_RATE = 1.0F / 5.0F, LIE_RATE = 1.0F / 12.0F;
     /** Climb clip in / out: 4 ticks. */
