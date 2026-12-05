@@ -43,6 +43,8 @@ public final class GunPoses {
     static final double SPINE_SHARE = 0.35;
     /** Lying: pitch down drawn at most this (rad): chest on the ground. */
     static final double LIE_PITCH_DOWN = Math.toRadians(20.0);
+    /** Share of the eased PRONE level at each end over which the level transition clip eases in / out. */
+    static final double LEVEL_EASE = 0.25;
     /** Turn-in-place step: thigh swing, rad, at full turn rate. */
     static final double STEP_LIFT = 0.35;
     /** Vanilla limb cycle, walk-position units ({@code cos(pos * 0.6662)}). */
@@ -66,10 +68,11 @@ public final class GunPoses {
 
     /**
      * Clips of one moment; {@code lower} null => none (lying, KNEEL, or absent from the set); {@code mirror} => the
-     * gun is on the left shoulder ({@code *_mirror} upper): standing / crouched left step ({@link AhfStance#shoulder}).
+     * gun is on the left shoulder ({@code *_mirror} upper): standing / crouched left step ({@link AhfStance#shoulder});
+     * {@code sit}: lying, PRONE level 1 clip ({@link #level}), null => none in the set (moving: crawl).
      */
     public record Selection(ResourceLocation set, @Nullable String lower, @Nullable String upper, boolean lying,
-                            boolean crouch, boolean mirror) {
+                            boolean crouch, boolean mirror, @Nullable String sit) {
     }
 
     /** Null => no gun pose: no set for the held item, or sleeping / climbing / swimming / elytra. */
@@ -90,15 +93,11 @@ public final class GunPoses {
         }
         boolean lying = posture == Posture.PRONE && e.getPose() == Pose.SWIMMING;
         if (lying) {
-            String crawl = "lie_move" + switch (walkDir(e)) {
-                case StanceState.WALK_BACK -> "_back";
-                case StanceState.WALK_LEFT -> "_left";
-                case StanceState.WALK_RIGHT -> "_right";
-                default -> "";
-            };
+            String crawl = directed("lie_move", walkDir(e), "");
             String upper = aiming ? moving ? crawl : "lie_aim" : sprint || moving ? crawl : "lie";
             upper = resolve(set, upper);
-            return upper == null ? null : new Selection(set, null, upper, true, false, false);
+            return upper == null ? null : new Selection(set, null, upper, true, false, false,
+                    resolve(set, sprint || moving ? directed("sit_move", walkDir(e), "") : "sit"));
         }
         boolean crouch = e.getPose() == Pose.CROUCHING;
         String lower;
@@ -126,7 +125,7 @@ public final class GunPoses {
         boolean mirror = !sprint && AhfStance.shoulder(e, 1.0F) > 0.5F && shown != null
                 && PoseLibrary.clip(set, shown + MIRROR) != null;
         return new Selection(set, lower == null ? null : resolve(set, lower), mirror ? shown + MIRROR : shown, false,
-                crouch, mirror);
+                crouch, mirror, null);
     }
 
     /** Consumer set of {@code e}'s held item, else {@link #UNARMED} under {@link AhfConfig#fullOverride}; null => none. */
@@ -196,6 +195,7 @@ public final class GunPoses {
             case "run_lower" -> "walk_lower";
             case "walk_lower", "crouch_lower", "ride_lower" -> "hold_lower";
             case "lie_move_back", "lie_move_left", "lie_move_right" -> "lie_move";
+            case "sit_move_back", "sit_move_left", "sit_move_right" -> "sit_move";
             case "lie_move", "lie_aim" -> "lie";
             default -> null;
         };
@@ -207,7 +207,8 @@ public final class GunPoses {
      * on the rig.
      */
     public static boolean phased(String clip) {
-        return clip.contains("walk") || clip.startsWith("run") || clip.startsWith("lie_move");
+        return clip.contains("walk") || clip.startsWith("run") || clip.startsWith("lie_move")
+                || clip.startsWith("sit_move");
     }
 
     /** Clip time, ticks, of a phased clip at walk position {@code walkPos}. */
@@ -216,6 +217,38 @@ public final class GunPoses {
         f -= Math.floor(f);
         int from = clip.looped ? clip.returnTick : 0;
         return from + f * (clip.endTick - from + 1);
+    }
+
+    /**
+     * PRONE level layer, after the one-shot: {@code v} toward {@code sit} ({@code v} under {@link Selection#sit}) by
+     * the eased level; mid-way toward {@code lie_to_sit} / {@code sit_to_lie} scrubbed by the level (A3 turns over
+     * between the two: no pose blend passes through it).
+     */
+    public static void level(LivingEntity e, float pt, Selection sel, double[][] sit, double[][] v) {
+        StanceState s = e instanceof Player p ? AhfStance.get(p) : null;
+        if (s == null || !sel.lying()) {
+            return;
+        }
+        double h = Mth.clamp(s.height(pt), 0.0F, 1.0F);
+        if (h == 0.0) {
+            return;
+        }
+        boolean up = s.effectiveLevel() > 0;
+        PoseClip t = h < 1.0 ? PoseLibrary.clip(sel.set(), up ? "lie_to_sit" : "sit_to_lie") : null;
+        double w = StancePose.smooth(h);
+        double tw = t == null ? 0.0 : StancePose.smooth(Math.min(Math.min(h, 1.0 - h) / LEVEL_EASE, 1.0));
+        double[] c = new double[PoseClip.CHANNELS];
+        for (int b = 0; b < v.length; b++) {
+            StancePose.mix(v[b], sit[b], w);
+            if (tw > 0.0 && (b == PoseClip.BODY || t.animates(b))) {
+                System.arraycopy(sit[b], 0, c, 0, c.length);
+                t.applyAt(b, (up ? h : 1.0 - h) * t.endTick, c);
+                StancePose.mix(sit[b], c, tw);
+                System.arraycopy(c, 0, v[b], 0, c.length);
+            } else {
+                System.arraycopy(sit[b], 0, v[b], 0, c.length);
+            }
+        }
     }
 
     /** One-shot clip for {@code kind} in {@code sel}, {@link #resolve}d; null => none. */

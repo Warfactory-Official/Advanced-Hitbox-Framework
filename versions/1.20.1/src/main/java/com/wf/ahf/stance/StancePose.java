@@ -58,7 +58,7 @@ public final class StancePose {
     public final double roll;
     /** Prone roll turn about the long axis so far, rad (right => positive); 0 when not rolling. */
     public final double rollTurn;
-    /** PRONE bones from the pose library (GunPoses lying clip) instead of the procedural legs. */
+    /** PRONE bones + level from the pose library (GunPoses lying clip, {@link GunPoses#level}) instead of the procedural legs. */
     public final boolean libraryLying;
     /** Lying tilt 0..1, eased + smoothstepped (replaces vanilla's swim tilt): {@link #lieOf}. */
     public double lie;
@@ -130,9 +130,9 @@ public final class StancePose {
                 step(side, StanceClips.KNEEL_STEP);
             }
             case PRONE -> {
-                levels(height, Posture.PRONE.minLevel(), null,
-                        !libraryLying ? StanceClips.PRONE_HIGH
-                                : unarmed ? StanceClips.PRONE_HIGH_UNARMED : StanceClips.PRONE_HIGH_LIBRARY);
+                if (!libraryLying) {
+                    levels(height, Posture.PRONE.minLevel(), null, StanceClips.PRONE_HIGH);
+                }
                 lieOnSide(side, unarmed);
                 if (rollDir != 0) {
                     StanceClips.add(StanceClips.PRONE_ROLL, rollT * StanceClips.PRONE_ROLL.endTick, 1.0, rollDir < 0,
@@ -247,7 +247,7 @@ public final class StancePose {
         return lie == 0.0F && !s.effective().lying() && !s.lyingQueued() ? Double.NaN : smooth(lie);
     }
 
-    static double smooth(double t) {
+    public static double smooth(double t) {
         return t * t * (3.0 - 2.0 * t);
     }
 
@@ -431,7 +431,7 @@ public final class StancePose {
     }
 
     /** {@code to = from + (to - from) * t}: positions + bend linear, ZYX rotation slerped. */
-    private static void mix(double[] from, double[] to, double t) {
+    public static void mix(double[] from, double[] to, double t) {
         for (int ch : new int[]{0, 1, 2, PoseClip.BEND_AXIS, PoseClip.BEND}) {
             to[ch] = from[ch] + (to[ch] - from[ch]) * t;
         }

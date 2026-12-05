@@ -419,7 +419,7 @@ public final class StanceState {
         blendO = blend;
         beginTransition();
         blend = approach(blend, 1.0F, StanceLogic.transitionRate(from, eff));
-        height = approach(height, effectiveLevel(), stepRate);
+        height = approach(height, effectiveLevel(), eff == Posture.PRONE ? StanceLogic.PRONE_STEP_RATE : stepRate);
         sideAmount = approach(sideAmount, effectiveSide(), sideRate);
         lieO = lie;
         lie = approach(lie, eff.lying() ? 1.0F : 0.0F, StanceLogic.LIE_RATE);

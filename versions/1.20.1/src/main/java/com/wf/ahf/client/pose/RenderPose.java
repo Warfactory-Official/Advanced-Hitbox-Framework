@@ -26,7 +26,7 @@ import java.util.WeakHashMap;
 
 /**
  * Drawn pose of stance + {@link GunPoses} sets over the vanilla pose, same arithmetic as {@link HumanoidRig}'s
- * server stand-in (layers lower -> upper -> empty -> one-shot -> rotation, then stance); lower / upper crossfade
+ * server stand-in (layers lower -> upper -> empty -> one-shot -> PRONE level -> rotation, then stance); lower / upper / sit crossfade
  * {@link PoseClip#FADE_TICKS} when their clip changes. Render thread. Order per draw:
  * {@link #whole} (setupRotations) -> {@link #parts} (setupAnim) -> {@link #item}.
  */
@@ -58,7 +58,7 @@ public final class RenderPose {
         double start = Double.NEGATIVE_INFINITY;
     }
 
-    private static final int LOWER = 0, UPPER = 1;
+    private static final int LOWER = 0, UPPER = 1, SIT = 2;
     private static final Map<LivingEntity, Fade[]> FADES = new WeakHashMap<>();
     private static Fade[] fades;
     private static double now;
@@ -71,9 +71,10 @@ public final class RenderPose {
             now = e.tickCount + pt;
             stance = StancePose.of(e, pt);
             sel = GunPoses.select(e, Math.min(e.walkAnimation.speed(pt), 1.0F));
-            fades = FADES.computeIfAbsent(e, k -> new Fade[]{new Fade(), new Fade()});
+            fades = FADES.computeIfAbsent(e, k -> new Fade[]{new Fade(), new Fade(), new Fade()});
             track(fades[LOWER], sel == null ? null : sel.set(), sel == null ? null : sel.lower());
             track(fades[UPPER], sel == null ? null : sel.set(), sel == null ? null : sel.upper());
+            track(fades[SIT], sel == null ? null : sel.set(), sel == null ? null : sel.sit());
             wholeDone = false;
         }
         return stance != null || sel != null || fading(fades[LOWER]) || fading(fades[UPPER]);
@@ -95,6 +96,7 @@ public final class RenderPose {
 
     private static final double[][] FROM = new double[PoseClip.BONES.length][CH];
     private static final double[][] TO = new double[PoseClip.BONES.length][CH];
+    private static final double[][] SAT = new double[PoseClip.BONES.length][CH];
 
     /** {@code l}'s clip over {@code v}, faded in from the clip it replaced (or from the incoming pose). */
     private static void layer(Fade l, double[][] v, double walk) {
@@ -138,6 +140,13 @@ public final class RenderPose {
             double walk = e.walkAnimation.position(partialTick);
             HumanoidRig.layer(sel.set(), GunPoses.EMPTY, v, walk);
             GunPoses.applyOnce(e, v, partialTick);
+            if (sel.lying()) {
+                for (int b = 0; b < v.length; b++) {
+                    System.arraycopy(v[b], 0, SAT[b], 0, CH);
+                }
+                layer(fades[SIT], SAT, walk);
+                GunPoses.level(e, partialTick, sel, SAT, v);
+            }
             Vector3fc offset = AhfHooks.itemOffset(e);
             if (offset != null) {
                 for (int item = PoseClip.RIGHT_ITEM; item <= PoseClip.LEFT_ITEM; item++) {
