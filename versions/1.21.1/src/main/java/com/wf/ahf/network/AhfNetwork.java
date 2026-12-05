@@ -34,6 +34,9 @@ public final class AhfNetwork {
                 (packet, ctx) -> ctx.enqueueWork(packet::handleClient)
         );
 
+        registrar.playToClient(FullOverridePacket.TYPE, FullOverridePacket.STREAM_CODEC,
+                (packet, ctx) -> ctx.enqueueWork(packet::handleClient));
+
         registrar.playToServer(StanceRollPacket.TYPE, StanceRollPacket.STREAM_CODEC,
                 (packet, ctx) -> ctx.enqueueWork(() -> StanceLogic.handleRoll((ServerPlayer) ctx.player(), packet.dir())));
         registrar.playToServer(StanceIntentPacket.TYPE, StanceIntentPacket.STREAM_CODEC,
@@ -59,7 +62,9 @@ public final class AhfNetwork {
         }
     }
 
-    public static void sendHitAuthority(ServerPlayer player) {
+    /** Server settings clients act on: login, config reload. */
+    public static void sendSettings(ServerPlayer player) {
         PacketDistributor.sendToPlayer(player, new HitAuthorityPacket(AhfConfig.useClientPose()));
+        PacketDistributor.sendToPlayer(player, new FullOverridePacket(AhfConfig.fullOverride(false)));
     }
 }

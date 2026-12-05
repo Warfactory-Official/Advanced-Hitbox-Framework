@@ -35,6 +35,25 @@ public final class PoseClip {
     /** Ticks a one-shot fades out over after its last frame. */
     public static final int STOP_TICKS = 3;
 
+    /** Slim-model arm pivot y; wide = {@link #DEFAULT_POS}. */
+    public static final double SLIM_ARM_Y = 2.5;
+
+    /** Head + arm pivots onto {@code v[TORSO]}'s frame: clip offsets off the chest dropped. */
+    public static void socket(double[][] v, boolean slim) {
+        double[] t = v[TORSO];
+        double cx = Math.cos(t[3]), sx = Math.sin(t[3]), cy = Math.cos(t[4]), sy = Math.sin(t[4]);
+        double cz = Math.cos(t[5]), sz = Math.sin(t[5]);
+        for (int b : new int[]{HEAD, RIGHT_ARM, LEFT_ARM}) {
+            double x = DEFAULT_POS[b][0], y = b == HEAD ? 0 : slim ? SLIM_ARM_Y : DEFAULT_POS[b][1];
+            // Rz Ry Rx (x, y, 0)
+            double y1 = cx * y, z1 = sx * y;
+            double x2 = cy * x + sy * z1, z2 = -sy * x + cy * z1;
+            v[b][0] = t[0] + cz * x2 - sz * y1;
+            v[b][1] = t[1] + sz * x2 + cz * y1;
+            v[b][2] = t[2] + z2;
+        }
+    }
+
     private static final float[][] DEFAULT_POS = {
             {0, 0, 0}, {0, 0, 0}, {-5, 2, 0}, {5, 2, 0}, {-1.9F, 12, 0.1F}, {1.9F, 12, 0.1F}, {0, 0, 0}, {0, 0, 0},
             {0, 0, 0}};

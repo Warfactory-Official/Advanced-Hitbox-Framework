@@ -7,6 +7,8 @@ import com.wf.ahf.config.AhfConfig;
 import com.wf.ahf.config.AhfConfigSpec;
 import com.wf.ahf.hook.AhfHooks;
 import com.wf.ahf.network.AhfNetwork;
+import com.wf.ahf.pose.GunPoses;
+import com.wf.ahf.pose.PoseLibrary;
 import com.wf.ahf.rig.RigSpecIO;
 import com.wf.ahf.rig.RigTuning;
 import com.wf.ahf.stance.AhfStance;
@@ -24,6 +26,10 @@ import net.minecraftforge.fml.loading.FMLEnvironment;
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+
 @Mod(Ahf.MOD_ID)
 public final class AhfForge {
 
@@ -32,6 +38,11 @@ public final class AhfForge {
         context.registerConfig(ModConfig.Type.COMMON, AhfConfigSpec.SPEC);
         modBus.addListener(AhfForge::onConfig);
         AhfNetwork.register();
+        try (InputStream in = AhfForge.class.getResourceAsStream("/assets/ahf/animations/unarmed.glb")) {
+            PoseLibrary.register(GunPoses.UNARMED, in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         AhfStances.register(PostureStance.UPRIGHT);
         AhfStances.register(PostureStance.LYING);
         AhfHooks.addGunAimProgress(0, e -> e instanceof Player p ? AhfStance.adsProgress(p) : Double.NaN);
@@ -55,7 +66,7 @@ public final class AhfForge {
         RigSpecIO.reload(FMLPaths.CONFIGDIR.get());
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server != null) {
-            server.execute(() -> server.getPlayerList().getPlayers().forEach(AhfNetwork::sendHitAuthority));
+            server.execute(() -> server.getPlayerList().getPlayers().forEach(AhfNetwork::sendSettings));
         }
     }
 }

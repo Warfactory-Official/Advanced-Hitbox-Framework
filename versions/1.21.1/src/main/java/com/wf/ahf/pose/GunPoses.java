@@ -1,5 +1,7 @@
 package com.wf.ahf.pose;
 
+import com.wf.ahf.Ahf;
+import com.wf.ahf.config.AhfConfig;
 import com.wf.ahf.hook.AhfHooks;
 import com.wf.ahf.lagcomp.EntityHistory;
 import com.wf.ahf.stance.AhfStance;
@@ -21,15 +23,17 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Gun-hold clip selection (TACZ {@code AnimationManager} + {@code AdjustmentYRotModifier}), shared by the rig
  * ({@code HumanoidRig}: loop clips at rest frame) and the render layers of the mod owning the pose set (full clips).
- * Divergences from TACZ: KNEEL / lowered STAND => no lower clip (AHF level legs; stacked bent knees sank the head
- * below KNEEL high); lying = AHF PRONE only; a clip missing from the set
+ * Divergences from TACZ: KNEEL at rest / lowered STAND => no lower clip (AHF level legs; stacked bent knees sank the
+ * head below KNEEL high), KNEEL moving => {@code crouch_walk*_lower} ({@code StancePose} fades its kneel legs out); lying = AHF PRONE only; a clip missing from the set
  * falls back along {@link #fallback} instead of leaving the previous one playing; moving lowers by walk
- * direction ({@link #directed}); crouched (vanilla sneak, KNEEL) idle / aim / fire / reload uppers
- * {@code crouch_*}.
+ * direction ({@link #directed}), moving uppers too ({@code walk_left_upper}, aiming {@code aim_walk_*_upper}); crouched
+ * (vanilla sneak, KNEEL) idle / aim / fire / reload uppers {@code crouch_*}.
  */
 public final class GunPoses {
 
     public static final String EMPTY = "empty";
+    /** Built-in set of players without a consumer set under {@link AhfConfig#fullOverride}. */
+    public static final ResourceLocation UNARMED = ResourceLocation.fromNamespaceAndPath(Ahf.MOD_ID, "unarmed");
     /** Upper-clip suffix: the same pose with the gun on the left shoulder. */
     public static final String MIRROR = "_mirror";
     private static final float MOVING = 0.05F;
@@ -71,13 +75,13 @@ public final class GunPoses {
     /** Null => no gun pose: no set for the held item, or sleeping / climbing / swimming / elytra. */
     @Nullable
     public static Selection select(LivingEntity e, float limbSwingAmount) {
-        ResourceLocation set = AhfHooks.poseSet(e);
+        ResourceLocation set = set(e);
         if (set == null || e.getPose() == Pose.SLEEPING || e.onClimbable() || e.isSwimming()
                 || e.getPose() == Pose.FALL_FLYING) {
             return null;
         }
         boolean flying = e instanceof Player p && !p.onGround() && p.getAbilities().flying;
-        boolean aiming = AhfHooks.gunAimProgress(e) > 0.0F;
+        boolean aiming = set != UNARMED && AhfHooks.gunAimProgress(e) > 0.0F;
         boolean moving = !flying && limbSwingAmount > MOVING;
         boolean sprint = !flying && e.isSprinting();
         Posture posture = e instanceof Player p ? AhfStance.posture(p) : Posture.STAND;
@@ -98,20 +102,26 @@ public final class GunPoses {
         }
         boolean crouch = e.getPose() == Pose.CROUCHING;
         String lower;
-        if (posture == Posture.KNEEL || posture == Posture.STAND && AhfStance.level(e) < 0) {
+        if (posture == Posture.KNEEL && !sprint && !moving || posture == Posture.STAND && AhfStance.level(e) < 0) {
             lower = null;
         } else if (e.getVehicle() != null) {
             lower = "ride_lower";
         } else if (flying) {
             lower = "hold_lower";
         } else if (sprint || moving) {
-            lower = sprint && !crouch ? "run_lower" : directed(crouch ? "crouch_walk" : "walk", walkDir(e));
+            lower = sprint && !crouch ? "run_lower" : directed(crouch ? "crouch_walk" : "walk", walkDir(e), "_lower");
         } else {
             lower = crouch ? "crouch_lower" : "hold_lower";
         }
-        String upper = aiming ? crouch ? "crouch_aim_upper" : "aim_upper"
-                : sprint || moving ? crouch ? "crouch_walk_upper" : sprint ? "run_upper" : "walk_upper"
-                : crouch ? "crouch_upper" : "hold_upper";
+        String upper;
+        if (sprint && !crouch && !aiming) {
+            upper = "run_upper";
+        } else if (sprint || moving) {
+            String walk = directed(crouch ? "crouch_walk" : "walk", walkDir(e), "_upper");
+            upper = aiming && !crouch ? "aim_" + walk : walk;
+        } else {
+            upper = aiming ? crouch ? "crouch_aim_upper" : "aim_upper" : crouch ? "crouch_upper" : "hold_upper";
+        }
         String shown = resolve(set, upper);
         boolean mirror = !sprint && AhfStance.shoulder(e, 1.0F) > 0.5F && shown != null
                 && PoseLibrary.clip(set, shown + MIRROR) != null;
@@ -119,14 +129,27 @@ public final class GunPoses {
                 crouch, mirror);
     }
 
-    /** {@code base} + {@code _back|_left|_right} by {@link StanceState#walkDir} + {@code _lower}. */
-    static String directed(String base, int dir) {
+    /** Consumer set of {@code e}'s held item, else {@link #UNARMED} under {@link AhfConfig#fullOverride}; null => none. */
+    @Nullable
+    public static ResourceLocation set(LivingEntity e) {
+        ResourceLocation set = AhfHooks.poseSet(e);
+        return set != null || !(e instanceof Player) || !AhfConfig.fullOverride(e.level().isClientSide()) ? set
+                : UNARMED;
+    }
+
+    /** Arms stay with the layers below (vanilla swing, item use): {@link #UNARMED} while swinging or using an item. */
+    public static boolean armsFree(LivingEntity e) {
+        return (e.swinging || e.isUsingItem()) && AhfHooks.poseSet(e) == null;
+    }
+
+    /** {@code base} + {@code _back|_left|_right} by {@link StanceState#walkDir} + {@code layer}. */
+    static String directed(String base, int dir, String layer) {
         return base + switch (dir) {
             case StanceState.WALK_BACK -> "_back";
             case StanceState.WALK_LEFT -> "_left";
             case StanceState.WALK_RIGHT -> "_right";
             default -> "";
-        } + "_lower";
+        } + layer;
     }
 
     public static int walkDir(LivingEntity e) {
@@ -156,6 +179,10 @@ public final class GunPoses {
             return name.substring(0, name.length() - MIRROR.length());
         }
         return switch (name) {
+            case "walk_back_upper", "walk_left_upper", "walk_right_upper" -> "walk_upper";
+            case "aim_walk_back_upper", "aim_walk_left_upper", "aim_walk_right_upper" -> "aim_walk_upper";
+            case "aim_walk_upper" -> "aim_upper";
+            case "crouch_walk_back_upper", "crouch_walk_left_upper", "crouch_walk_right_upper" -> "crouch_walk_upper";
             case "crouch_walk_upper", "run_upper" -> "walk_upper";
             case "crouch_upper" -> "hold_upper";
             case "crouch_aim_upper" -> "aim_upper";
@@ -303,7 +330,7 @@ public final class GunPoses {
      * <li>{@code body}: +(0, -yaw, 0) standing, +(0, 0, -yaw) lying (split by {@code lie}, 0..1: follows the tilt);
      * waist bend {@link #SPINE_SHARE} of the pitch about the parent x ({@code torso}: the torso part's channels,
      * read for {@code body} only; lying: looking up only).</li>
-     * <li>{@code head}, arms: the rest of the pitch about the parent x (Euler add = about the part's own x: off-plane
+     * <li>{@code head}, arms (consumer sets only: {@link #UNARMED} arms hang): the rest of the pitch about the parent x (Euler add = about the part's own x: off-plane
      * arms swing the held gun sideways); lying, pitch down capped {@link #LIE_PITCH_DOWN}.</li>
      * <li>legs: turned back to the body yaw about the pelvis (planted while the upper body aims), about the parent
      * vertical; step lift while the body yaw turns.</li>
@@ -323,7 +350,12 @@ public final class GunPoses {
                 v[5] += yaw * lie;
                 PoseMath.addTorsoBend(v, spine, torso);
             }
-            case PoseClip.HEAD, PoseClip.RIGHT_ARM, PoseClip.LEFT_ARM -> PoseMath.preRotateX(v, pitch - spine);
+            case PoseClip.HEAD -> PoseMath.preRotateX(v, pitch - spine);
+            case PoseClip.RIGHT_ARM, PoseClip.LEFT_ARM -> {
+                if (AhfHooks.poseSet(e) != null) {
+                    PoseMath.preRotateX(v, pitch - spine);
+                }
+            }
             case PoseClip.RIGHT_LEG, PoseClip.LEFT_LEG -> {
                 double legYaw = yaw * (1.0 - lie);
                 double c = Math.cos(legYaw), sn = Math.sin(legYaw);
@@ -349,7 +381,7 @@ public final class GunPoses {
 
     /** Held set has lying clips. */
     public static boolean hasLying(LivingEntity e) {
-        ResourceLocation set = AhfHooks.poseSet(e);
+        ResourceLocation set = set(e);
         return set != null && resolve(set, "lie") != null;
     }
 
