@@ -7,10 +7,13 @@ import com.wf.ahf.config.AhfConfig;
 import com.wf.ahf.geometry.Obb;
 import com.wf.ahf.hook.AhfHooks;
 import com.wf.ahf.part.HitboxPart;
+import com.wf.ahf.pose.FootIk;
 import com.wf.ahf.pose.GunPoses;
 import com.wf.ahf.pose.PoseClip;
 import com.wf.ahf.pose.PoseLibrary;
+import com.wf.ahf.stance.AhfStance;
 import com.wf.ahf.stance.AhfStances;
+import com.wf.ahf.stance.Posture;
 import com.wf.ahf.stance.Stance;
 import com.wf.ahf.stance.StancePose;
 import net.minecraft.resources.ResourceLocation;
@@ -322,6 +325,13 @@ public final class HumanoidRig {
             stanceBone(stancePose, PoseClip.RIGHT_LEG, rightLeg, v);
             stanceBone(stancePose, PoseClip.LEFT_LEG, leftLeg, v);
             stancePose.body(whole);
+        }
+        if (sampler == null && arms) {
+            double[] r = rightLeg.channels(new double[PoseClip.CHANNELS]);
+            double[] l = leftLeg.channels(new double[PoseClip.CHANNELS]);
+            plantFeet(victim, pt, r, l, whole);
+            rightLeg.set(r);
+            leftLeg.set(l);
         }
         float[] turn = new float[2];
         if (sampler == null && AhfHooks.headTurn(victim, turn)) {
@@ -678,6 +688,21 @@ public final class HumanoidRig {
             parts[b].set(v[b]);
         }
         GunPoses.adjust(e, 1.0F, lie, PoseClip.BODY, whole, v[PoseClip.TORSO]);
+    }
+
+    /**
+     * {@link FootIk#plant} over the posed legs of {@code e} standing on the ground (not lying / downed / riding /
+     * climbing / swimming / flying); after every layer + stance. Floor measurement ({@link #floor}) runs without it.
+     */
+    public static void plantFeet(LivingEntity e, float pt, double[] right, double[] left, double[] whole) {
+        if (!e.onGround() || e.getVehicle() != null || e.isSwimming() || e.isFallFlying()
+                || e.getPose() == net.minecraft.world.entity.Pose.SLEEPING || e.onClimbable()
+                || GunPoses.lie(e, pt) != 0.0
+                || e instanceof Player p && AhfStance.posture(p) == Posture.DOWNED) {
+            return;
+        }
+        FootIk.plant(new double[][]{right, left}, whole,
+                e instanceof Player && e.isCrouching() ? StancePose.CROUCH_RENDER_OFFSET : 0.0);
     }
 
     /** One clip of {@code set} over {@code v} (bone order {@link PoseClip#BONES}); strides by {@code walk}. */

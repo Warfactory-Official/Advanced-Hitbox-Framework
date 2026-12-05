@@ -235,6 +235,7 @@ public final class RenderPose {
             V[PoseClip.HEAD][3] += TURN[0];
             V[PoseClip.HEAD][5] += TURN[1];
         }
+        HumanoidRig.plantFeet(e, pt, V[PoseClip.RIGHT_LEG], V[PoseClip.LEFT_LEG], V[PoseClip.BODY]);
         PoseClip.socket(V, ((BodyRenderer.SlimArms) m).ahf$slim());
         write(m.head, V[PoseClip.HEAD]);
         write(m.body, V[PoseClip.TORSO]);
