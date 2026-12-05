@@ -40,6 +40,16 @@ public final class ArmSolver {
     private final Matrix3f qm = new Matrix3f();
 
     private static final float ELBOW_OUT = 0.6F;
+    /** Soft shoulder: socket slack radius, blocks (1.5 px). */
+    public static final float DETACH = 1.5F / 16F;
+
+    /**
+     * Target allowance past full reach for a wanted overshoot {@code excess} (blocks): spring toward the socket,
+     * {@code < DETACH}. Placement (gun seat) bounds goals by this; {@link #solve} then lands exactly.
+     */
+    public static float slack(float excess) {
+        return excess <= 0 ? 0 : DETACH * (1 - (float) Math.exp(-excess / DETACH));
+    }
 
     /**
      * Elbow pole of a hanging arm: world down ({@code down}, model space) + outward (right arm at model {@code -X}),
@@ -50,10 +60,10 @@ public final class ArmSolver {
     }
 
     /**
-     * Arm part pivot {@code (x, y, z)} px -> joint frames {@code upper} (origin part pivot: shoulder stays in the chest
-     * socket), {@code lower} (origin elbow) reaching {@code target}; elbow on {@code pole}'s side of the shoulder ->
-     * hand line. Frames built from the solved triangle alone: hinge axis = part x = triangle normal, forearm flexes
-     * toward part {@code -z}. Incoming arm rotation carried no further: twist inherited from a clip turned the forearm
+     * Arm part pivot {@code (x, y, z)} px -> joint frames {@code upper} (origin part pivot; target past full reach =>
+     * shoulder slides toward it <= {@link #DETACH}), {@code lower} (origin elbow) reaching {@code target}; elbow on
+     * {@code pole}'s side of the shoulder -> hand line. Frames built from the solved triangle alone: hinge axis = part
+     * x = triangle normal, forearm flexes toward part {@code -z}. Incoming arm rotation carried no further: twist inherited from a clip turned the forearm
      * through the upper arm when the clip pole crossed the line (support hand flipping while walking).
      */
     public void solve(float x, float y, float z, Landmarks lm, Vector3fc target, Vector3fc pole, Matrix4f upper,
@@ -68,8 +78,13 @@ public final class ArmSolver {
         } else {
             dir.div(d);
         }
-        float minimumReach = Math.abs(l1 - l2) + REACH_EPSILON;
-        d = Math.max(minimumReach, Math.min(d, (l1 + l2) * MAX_REACH_FRACTION));
+        float minimumReach = Math.abs(l1 - l2) + REACH_EPSILON, reach = (l1 + l2) * MAX_REACH_FRACTION;
+        if (d > reach) {
+            float s = Math.min(d - reach, DETACH);
+            shoulder.fma(s, dir);
+            d -= s;
+        }
+        d = Math.max(minimumReach, Math.min(d, reach));
         perp.set(pole).fma(-pole.dot(dir), dir);
         if (perp.lengthSquared() < 1e-12F) {
             perp.set(dir.y, -dir.x, 0);
