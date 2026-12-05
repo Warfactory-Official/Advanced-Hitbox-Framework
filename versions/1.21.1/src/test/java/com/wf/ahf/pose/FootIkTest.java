@@ -42,7 +42,7 @@ class FootIkTest {
     void hoveringFootComesDownUnderItsOwnSpot() {
         double[] v = leg(12.0, -0.3, 0.6);
         double[] before = ankle(v);
-        FootIk.plant(new double[][]{v}, new double[PoseClip.CHANNELS], 0.0);
+        FootIk.plant(new double[][]{v}, new double[0][], new double[PoseClip.CHANNELS], 0.0);
         double[] after = ankle(v);
         assertEquals(0.0, height(v), 0.02);
         assertEquals(before[0], after[0], 0.05);
@@ -54,7 +54,7 @@ class FootIkTest {
     void sunkFootComesUp() {
         double[] v = leg(13.5, 0.0, 0.0);
         assertTrue(height(v) < -0.05);
-        FootIk.plant(new double[][]{v}, new double[PoseClip.CHANNELS], 0.0);
+        FootIk.plant(new double[][]{v}, new double[0][], new double[PoseClip.CHANNELS], 0.0);
         assertEquals(0.0, height(v), 0.02);
     }
 
@@ -63,15 +63,32 @@ class FootIkTest {
         double[] swing = leg(12.0, -1.0, 1.4);
         double[] kneel = leg(18.0, 0.0, Math.PI / 2);
         double[] s0 = swing.clone(), k0 = kneel.clone();
-        FootIk.plant(new double[][]{swing, kneel}, new double[PoseClip.CHANNELS], 0.0);
+        FootIk.plant(new double[][]{swing, kneel}, new double[0][], new double[PoseClip.CHANNELS], 0.0);
         assertArrayEquals(s0, swing);
         assertArrayEquals(k0, kneel);
     }
 
     @Test
+    void sideStepDropsTheBodyNotTheStraightLeg() {
+        double[] under = leg(12.0, 0.0, 0.2);
+        double[] out = leg(12.0, 0.0, 0.2);
+        out[0] = 1.9;
+        out[5] = 0.7;
+        double[] torso = new double[PoseClip.CHANNELS];
+        assertTrue(height(out) > 0.05);
+        FootIk.plant(new double[][]{under, out}, new double[][]{torso}, new double[PoseClip.CHANNELS], 0.0);
+        assertEquals(0.0, height(under), 0.02);
+        assertEquals(0.0, height(out), FootIk.PX * (FootIk.HOVER + FootIk.RAMP));
+        assertTrue(torso[1] > 0.5);
+        assertEquals(12.0 + torso[1], out[1], 1e-9);
+        assertTrue(out[PoseClip.BEND] < 0.25);
+        assertTrue(under[PoseClip.BEND] > 0.5);
+    }
+
+    @Test
     void crouchFloorIsTheRenderOffset() {
         double[] v = leg(12.0, 0.0, 0.0);
-        FootIk.plant(new double[][]{v}, new double[PoseClip.CHANNELS], 0.125);
+        FootIk.plant(new double[][]{v}, new double[0][], new double[PoseClip.CHANNELS], 0.125);
         assertEquals(0.125, height(v), 0.02);
     }
 }

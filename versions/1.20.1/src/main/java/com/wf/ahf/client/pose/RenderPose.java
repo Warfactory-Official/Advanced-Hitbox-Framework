@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.wf.ahf.client.body.BodyRenderer;
 import com.wf.ahf.hook.AhfHooks;
+import com.wf.ahf.pose.FootIk;
 import com.wf.ahf.pose.GunPoses;
 import com.wf.ahf.pose.PoseClip;
 import com.wf.ahf.rig.HumanoidRig;
@@ -43,6 +44,9 @@ public final class RenderPose {
     /** Whole-player + item channels of the frame ({@link PoseClip#BONES} order). */
     private static final double[][] WHOLE = new double[PoseClip.BONES.length][CH];
     private static final double[][] V = new double[PoseClip.BONES.length][CH];
+    /** Parts riding {@link FootIk}'s body drop besides the legs. */
+    private static final double[][] CARRIED = {V[PoseClip.HEAD], V[PoseClip.TORSO], V[PoseClip.RIGHT_ARM],
+            V[PoseClip.LEFT_ARM]};
     private static final double[][] ARMS = new double[2][CH];
     private static final float[] TURN = new float[2];
     /** First-person hands: vanilla pose. */
@@ -235,7 +239,7 @@ public final class RenderPose {
             V[PoseClip.HEAD][3] += TURN[0];
             V[PoseClip.HEAD][5] += TURN[1];
         }
-        HumanoidRig.plantFeet(e, pt, V[PoseClip.RIGHT_LEG], V[PoseClip.LEFT_LEG], V[PoseClip.BODY]);
+        HumanoidRig.plantFeet(e, pt, V[PoseClip.RIGHT_LEG], V[PoseClip.LEFT_LEG], CARRIED, V[PoseClip.BODY]);
         PoseClip.socket(V, ((BodyRenderer.SlimArms) m).ahf$slim());
         write(m.head, V[PoseClip.HEAD]);
         write(m.body, V[PoseClip.TORSO]);

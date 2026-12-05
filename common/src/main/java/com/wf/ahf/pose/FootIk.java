@@ -3,7 +3,8 @@ package com.wf.ahf.pose;
 /**
  * Foot plant over the posed legs (every layer + stance applied), render + rig: a foot near the floor goes onto it,
  * leg re-solved hip -> knee -> ankle. Model px ({@code +y} down), leg = thigh + shin of {@link #SEGMENT}, no foot:
- * shin end = sole. Hip height stays the pose's (kneel depth is the pose's intent).
+ * shin end = sole. Hip height stays the pose's (kneel depth is the pose's intent) unless a straight leg cannot reach
+ * its floor point (side step: pelvis slid over one foot): whole body drops, other knee takes it up.
  */
 public final class FootIk {
 
@@ -15,6 +16,14 @@ public final class FootIk {
     static final double[] PLANT_HEIGHT = {0.05, 0.14};
     /** Shin off vertical (rad): planted below [0], free past [1] (kneeling shin lies on the floor). */
     static final double[] PLANT_TILT = {Math.toRadians(50.0), Math.toRadians(70.0)};
+    /** Knee bend (rad): reach-limited leg (planted whatever its height) below [0], swing past [1]. */
+    static final double[] STRAIGHT = {Math.toRadians(20.0), Math.toRadians(35.0)};
+    /** Reach-limited sole centre height: full below {@code PLANT_HEIGHT[1]}, none past this, blocks. */
+    static final double REACH_HEIGHT = 0.35;
+    /** Body drop cap, px. */
+    static final double MAX_DROP = 3.0;
+    /** Reach-limited sole hover left as is (px; rest stance straight legs hover 0.2-0.41 => idle unchanged); drop ramp, px. */
+    static final double HOVER = 0.45, RAMP = 0.15;
     /** Share of the leg length a planted leg may reach. */
     static final double REACH = 0.995;
     /** Blocks per model px (player model scale 0.9375). */
@@ -26,18 +35,64 @@ public final class FootIk {
     }
 
     /**
-     * @param legs  right, left leg channels ({@link PoseClip#CHANNELS}), in place
-     * @param whole whole-player channels (blocks / rad about {@link #PIVOT_Y}; entity render frame)
-     * @param floor floor height in that frame, blocks (vanilla crouch render offset)
+     * @param legs    right, left leg channels ({@link PoseClip#CHANNELS}), in place
+     * @param carried other parts riding the body drop (pivots shifted), in place
+     * @param whole   whole-player channels (blocks / rad about {@link #PIVOT_Y}; entity render frame)
+     * @param floor   floor height in that frame, blocks (vanilla crouch render offset)
      */
-    public static void plant(double[][] legs, double[] whole, double floor) {
+    public static void plant(double[][] legs, double[][] carried, double[] whole, double floor) {
         // height(p) = h0 + n . p; entity = T + C + Rw (S p - C), S p = (-k x, k (REST_SOLE - y), k z)
         double[] rw = PoseMath.matrix(whole);
         double[] n = {-PX * rw[3], -PX * rw[4], PX * rw[5]};
         double h0 = whole[1] + PIVOT_Y + rw[4] * (PX * REST_SOLE - PIVOT_Y) - floor;
+        double need = 0.0;
+        for (double[] v : legs) {
+            need = Math.max(need, drop(v, n, h0));
+        }
+        double drop = need < RAMP ? need * need / (2 * RAMP) : need - RAMP / 2;
+        if (drop > 1e-6) {
+            double[] d = scale(n, -Math.min(drop, MAX_DROP) / PX);
+            for (double[][] group : new double[][][]{legs, carried}) {
+                for (double[] v : group) {
+                    v[0] += d[0];
+                    v[1] += d[1];
+                    v[2] += d[2];
+                }
+            }
+        }
         for (double[] v : legs) {
             plant(v, n, h0);
         }
+    }
+
+    /** Body drop (px, along the floor normal) letting a reach-limited straight leg put its sole on the floor. */
+    private static double drop(double[] v, double[] n, double h0) {
+        double[] r = PoseMath.matrix(v);
+        double[] hip = {v[0], v[1], v[2]};
+        double a = v[PoseClip.BEND_AXIS], b = v[PoseClip.BEND];
+        double[] shin = mul(r, new double[]{Math.sin(a) * Math.sin(b), Math.cos(b), Math.cos(a) * Math.sin(b)});
+        double[] ankle = add(add(hip, new double[]{r[1], r[4], r[7]}, SEGMENT), shin, SEGMENT);
+        double height = h0 + dot(n, ankle);
+        double tilt = Math.acos(clamp(-dot(n, shin) / PX));
+        double w = smooth((STRAIGHT[1] - b) / (STRAIGHT[1] - STRAIGHT[0]))
+                * smooth((REACH_HEIGHT - height) / (REACH_HEIGHT - PLANT_HEIGHT[1]))
+                * smooth((PLANT_TILT[1] - tilt) / (PLANT_TILT[1] - PLANT_TILT[0]));
+        if (w <= 1e-3 || height <= 0) {
+            return 0.0;
+        }
+        double up = -dot(n, shin) / PX;
+        double lift = height - SOLE * PX * Math.sqrt(Math.max(1.0 - up * up, 0.0)) - HOVER * PX;
+        if (lift <= 0) {
+            return 0.0;
+        }
+        // |hip -> hover point - t dn| = reach, dn = -n / PX
+        double[] line = sub(add(ankle, n, -lift / (PX * PX)), hip);
+        double along = -dot(line, n) / PX, max = 2.0 * SEGMENT * REACH;
+        double over = dot(line, line) - max * max;
+        if (over <= 0) {
+            return 0.0;
+        }
+        return w * (along - Math.sqrt(Math.max(along * along - over, 0.0)));
     }
 
     private static void plant(double[] v, double[] n, double h0) {

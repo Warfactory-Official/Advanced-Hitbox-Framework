@@ -329,9 +329,17 @@ public final class HumanoidRig {
         if (sampler == null && arms) {
             double[] r = rightLeg.channels(new double[PoseClip.CHANNELS]);
             double[] l = leftLeg.channels(new double[PoseClip.CHANNELS]);
-            plantFeet(victim, pt, r, l, whole);
+            Part[] upperParts = {head, body, rightArm, leftArm};
+            double[][] upper = new double[upperParts.length][];
+            for (int i = 0; i < upper.length; i++) {
+                upper[i] = upperParts[i].channels(new double[PoseClip.CHANNELS]);
+            }
+            plantFeet(victim, pt, r, l, upper, whole);
             rightLeg.set(r);
             leftLeg.set(l);
+            for (int i = 0; i < upper.length; i++) {
+                upperParts[i].set(upper[i]);
+            }
         }
         float[] turn = new float[2];
         if (sampler == null && AhfHooks.headTurn(victim, turn)) {
@@ -694,14 +702,15 @@ public final class HumanoidRig {
      * {@link FootIk#plant} over the posed legs of {@code e} standing on the ground (not lying / downed / riding /
      * climbing / swimming / flying); after every layer + stance. Floor measurement ({@link #floor}) runs without it.
      */
-    public static void plantFeet(LivingEntity e, float pt, double[] right, double[] left, double[] whole) {
+    public static void plantFeet(LivingEntity e, float pt, double[] right, double[] left, double[][] carried,
+                                  double[] whole) {
         if (!e.onGround() || e.getVehicle() != null || e.isSwimming() || e.isFallFlying()
                 || e.getPose() == net.minecraft.world.entity.Pose.SLEEPING || e.onClimbable()
                 || GunPoses.lie(e, pt) != 0.0
                 || e instanceof Player p && AhfStance.posture(p) == Posture.DOWNED) {
             return;
         }
-        FootIk.plant(new double[][]{right, left}, whole,
+        FootIk.plant(new double[][]{right, left}, carried, whole,
                 e instanceof Player && e.isCrouching() ? StancePose.CROUCH_RENDER_OFFSET : 0.0);
     }
 
