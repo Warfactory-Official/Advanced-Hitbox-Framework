@@ -1,14 +1,14 @@
-[04Dec2026 19:13:40.100] [Test worker/WARN] [AHF/]: [ahf] ahf_hitbox_rig.json: 'HEAD' has 3 values, expected 9 -- ignoring that row
-[04Dec2026 19:13:40.101] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json
-[04Dec2026 19:13:40.103] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json
-[04Dec2026 19:13:40.106] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json
-[04Dec2026 19:13:40.107] [Test worker/ERROR] [AHF/]: [ahf] Failed to load ahf_hitbox_rig.json -- using built-in hitbox geometry
+[05Dec2026 21:44:50.417] [Test worker/WARN] [AHF/]: [ahf] ahf_hitbox_rig.json: 'HEAD' has 3 values, expected 9 -- ignoring that row
+[05Dec2026 21:44:50.418] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json
+[05Dec2026 21:44:50.421] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json
+[05Dec2026 21:44:50.424] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json
+[05Dec2026 21:44:50.424] [Test worker/ERROR] [AHF/]: [ahf] Failed to load ahf_hitbox_rig.json -- using built-in hitbox geometry
 com.google.gson.JsonSyntaxException: com.google.gson.stream.MalformedJsonException: Expected ':' at line 1 column 9 path $.this
 	at com.google.gson.Gson.fromJson(Gson.java:1229) ~[gson-2.10.jar:?]
 	at com.google.gson.Gson.fromJson(Gson.java:1124) ~[gson-2.10.jar:?]
 	at com.google.gson.Gson.fromJson(Gson.java:1062) ~[gson-2.10.jar:?]
-	at com.norwood.ahf.rig.RigSpecIO.reload(RigSpecIO.java:34) ~[main/:?]
-	at com.norwood.ahf.rig.RigSpecTest$OverrideFile.aCorruptFileFallsBackInsteadOfThrowing(RigSpecTest.java:203) ~[test/:?]
+	at com.wf.ahf.rig.RigSpecIO.reload(RigSpecIO.java:34) ~[main/:?]
+	at com.wf.ahf.rig.RigSpecTest$OverrideFile.aCorruptFileFallsBackInsteadOfThrowing(RigSpecTest.java:203) ~[test/:?]
 	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[?:?]
 	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77) ~[?:?]
 	at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43) ~[?:?]
@@ -114,4 +114,4 @@ Caused by: com.google.gson.stream.MalformedJsonException: Expected ':' at line 1
 	at com.google.gson.internal.bind.TypeAdapters$34$1.read(TypeAdapters.java:1007) ~[gson-2.10.jar:?]
 	at com.google.gson.Gson.fromJson(Gson.java:1214) ~[gson-2.10.jar:?]
 	... 100 more
-[04Dec2026 19:13:40.113] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json
+[05Dec2026 21:44:50.432] [Test worker/INFO] [AHF/]: [ahf] Loaded hitbox rig geometry override from ahf_hitbox_rig.json

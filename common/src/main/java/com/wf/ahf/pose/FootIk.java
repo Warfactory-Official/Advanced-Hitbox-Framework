@@ -27,7 +27,7 @@ public final class FootIk {
     /** Share of the leg length a planted leg may reach. */
     static final double REACH = 0.995;
     /** Blocks per model px (player model scale 0.9375). */
-    static final double PX = 0.9375 / 16.0;
+    public static final double PX = 0.9375 / 16.0;
     /** Whole-body pivot ({@code StancePose.PIVOT_Y}), sole plane of the rest pose: entity blocks. */
     static final double PIVOT_Y = 0.7, REST_SOLE = 24.016;
 
@@ -65,13 +65,25 @@ public final class FootIk {
         }
     }
 
+    /** Hip -> ankle of leg channels {@code v}, model px. */
+    public static double[] foot(double[] v) {
+        double[] r = PoseMath.matrix(v);
+        return add(scale(new double[]{r[1], r[4], r[7]}, SEGMENT), shin(v, r), SEGMENT);
+    }
+
+    /** Shin direction = R Rb y, Rb about (cos a, 0, -sin a). */
+    private static double[] shin(double[] v, double[] r) {
+        double a = v[PoseClip.BEND_AXIS], b = v[PoseClip.BEND];
+        return mul(r, new double[]{Math.sin(a) * Math.sin(b), Math.cos(b), Math.cos(a) * Math.sin(b)});
+    }
+
     /** Body drop (px, along the floor normal) letting a reach-limited straight leg put its sole on the floor. */
     private static double drop(double[] v, double[] n, double h0) {
         double[] r = PoseMath.matrix(v);
         double[] hip = {v[0], v[1], v[2]};
-        double a = v[PoseClip.BEND_AXIS], b = v[PoseClip.BEND];
-        double[] shin = mul(r, new double[]{Math.sin(a) * Math.sin(b), Math.cos(b), Math.cos(a) * Math.sin(b)});
-        double[] ankle = add(add(hip, new double[]{r[1], r[4], r[7]}, SEGMENT), shin, SEGMENT);
+        double b = v[PoseClip.BEND];
+        double[] shin = shin(v, r);
+        double[] ankle = add(hip, foot(v), 1.0);
         double height = h0 + dot(n, ankle);
         double tilt = Math.acos(clamp(-dot(n, shin) / PX));
         double w = smooth((STRAIGHT[1] - b) / (STRAIGHT[1] - STRAIGHT[0]))
@@ -99,10 +111,8 @@ public final class FootIk {
         double[] r = PoseMath.matrix(v);
         double[] hip = {v[0], v[1], v[2]};
         double[] thigh = {r[1], r[4], r[7]};
-        // shin = R Rb y, Rb about (cos a, 0, -sin a)
-        double a = v[PoseClip.BEND_AXIS], b = v[PoseClip.BEND];
-        double[] local = {Math.sin(a) * Math.sin(b), Math.cos(b), Math.cos(a) * Math.sin(b)};
-        double[] shin = mul(r, local);
+        double a = v[PoseClip.BEND_AXIS];
+        double[] shin = shin(v, r);
         double[] knee = add(hip, thigh, SEGMENT);
         double[] ankle = add(knee, shin, SEGMENT);
         double height = h0 + dot(n, ankle);

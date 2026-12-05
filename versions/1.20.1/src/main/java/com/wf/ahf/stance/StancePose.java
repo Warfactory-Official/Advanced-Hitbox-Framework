@@ -1,7 +1,9 @@
 package com.wf.ahf.stance;
 
+import com.wf.ahf.pose.FootIk;
 import com.wf.ahf.pose.GunPoses;
 import com.wf.ahf.pose.PoseClip;
+import com.wf.ahf.pose.PoseMath;
 import com.wf.ahf.rig.HumanoidRig;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -10,6 +12,8 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
 import org.joml.Matrix3d;
+
+import java.util.function.ToDoubleFunction;
 
 /**
  * Stance geometry shared by the rig ({@link HumanoidRig}) and the render ({@code RenderPose}): per-bone deltas
@@ -53,9 +57,24 @@ public final class StancePose {
         }
     }
 
+    /** Lean roll carried by the pelvis (whole transform); rest = waist bend. */
+    static final double PELVIS_SHARE = 0.2;
+    /** Share of the side step's eye shift carried by the waist bend into the step (head + arms kept upright). */
+    static final double STEP_SPINE = 0.35;
+    /** Body frame (before {@link #drop}), blocks: STAND / KNEEL waist bend pivot (torso box centre), eye. */
+    static final double[] WAIST_Y = {1.056, 0.79}, EYE_Y = {1.62, 1.232};
+    static final double NECK_TO_EYE = 0.12;
+
     public final Posture posture;
-    /** Body roll about the forward axis, radians; lean right => negative. */
+    /** Head roll about the forward axis, radians; lean right => negative. Split {@link #pelvis} + waist bend. */
     public final double roll;
+    /**
+     * STAND / KNEEL: pelvis roll, waist bend roll, of it the step's (head + arms counter-rolled), pelvis x over the
+     * step shift (eye x kept = rigid roll's), pelvis drop (stretched leg back on its floor point), blocks / rad.
+     */
+    double pelvis, spine, stepSpine, sway, settle;
+    /** Right, left leg turn about the parent z keeping the foot's x, rad. */
+    private final double[] legTurn = new double[2];
     /** Prone roll turn about the long axis so far, rad (right => positive); 0 when not rolling. */
     public final double rollTurn;
     /** PRONE bones + level from the pose library (GunPoses lying clip, {@link GunPoses#level}) instead of the procedural legs. */
@@ -142,6 +161,52 @@ public final class StancePose {
             case DOWNED -> {
             }
         }
+        if (posture.leans()) {
+            spineLean();
+        } else {
+            pelvis = roll;
+        }
+    }
+
+    /** {@link #pelvis} .. {@link #legTurn} from {@link #roll} + step shift. */
+    private void spineLean() {
+        int p = posture == Posture.KNEEL ? 1 : 0;
+        double eye = EYE_Y[p], waist = WAIST_Y[p];
+        double shift = delta[PoseClip.BODY * CH];
+        pelvis = PELVIS_SHARE * roll;
+        stepSpine = -Math.asin(Mth.clamp(STEP_SPINE * shift / (eye - NECK_TO_EYE - waist), -1.0, 1.0));
+        spine = roll - pelvis + stepSpine;
+        sway = -(eye - PIVOT_Y) * Math.sin(roll) - eye(pelvis, spine, stepSpine, eye, waist)[0];
+        // legs: clip pose (rest + deltas), hip moved by sway + pelvis roll; local px, x right, y up
+        for (int i = 0; i < 2; i++) {
+            int bone = i == 0 ? PoseClip.RIGHT_LEG : PoseClip.LEFT_LEG;
+            double[] v = new double[CH];
+            for (int ch = 0; ch < CH; ch++) {
+                v[ch] = PoseClip.base(bone, ch);
+            }
+            addDelta(bone, 1.0, v);
+            double[] f = FootIk.foot(v);
+            double fx = -f[0], fy = -f[1];
+            double hx = -v[0];
+            double t = fx - sway / FootIk.PX - hx * (Math.cos(pelvis) - 1.0);
+            double r = Math.hypot(fx, fy);
+            double c = Math.acos(Mth.clamp(t / r, -1.0, 1.0));
+            legTurn[i] = -c - Math.atan2(fy, fx);
+            double lift = hx * Math.sin(pelvis) - r * Math.sin(c) - fy;
+            settle = Math.max(settle, lift * FootIk.PX);
+        }
+    }
+
+    /**
+     * Eye (x, y) over the pelvis translation, body frame blocks: neck bent about {@code waist} by {@code spine}, eye
+     * over it at head roll {@code spine - step}, all rolled about {@link #PIVOT_Y} by {@code pelvis}.
+     */
+    private static double[] eye(double pelvis, double spine, double step, double eye, double waist) {
+        double n = eye - NECK_TO_EYE - waist;
+        double x = -n * Math.sin(spine) - NECK_TO_EYE * Math.sin(spine - step);
+        double y = waist - PIVOT_Y + n * Math.cos(spine) + NECK_TO_EYE * Math.cos(spine - step);
+        return new double[]{x * Math.cos(pelvis) - y * Math.sin(pelvis), x * Math.sin(pelvis) + y * Math.cos(pelvis)
+                + PIVOT_Y};
     }
 
     /** Null => vanilla pose (no stance, suspended, or STAND without lean / level / side). */
@@ -279,14 +344,12 @@ public final class StancePose {
 
     /** Body drop, blocks (PA {@code body} y down). */
     public double drop() {
-        double d = -delta[PoseClip.BODY * CH + 1];
-        return from == null ? d : from.drop() + (d - from.drop()) * blend;
+        return blended(s -> -s.delta[PoseClip.BODY * CH + 1]);
     }
 
     /** Side step, blocks, rig local x (right +). */
     public double shift() {
-        double d = delta[PoseClip.BODY * CH];
-        return from == null ? d : from.shift() + (d - from.shift()) * blend;
+        return blended(s -> s.delta[PoseClip.BODY * CH]);
     }
 
     /** Adds this stance to a PA {@code body} transform {@code x, y, z, pitch, yaw, roll, bend axis, bend} (PA frame). */
@@ -320,8 +383,13 @@ public final class StancePose {
         for (int ch = 0; ch < CH; ch++) {
             w[ch] += delta[PoseClip.BODY * CH + ch];
         }
-        w[5] += roll;
+        w[0] += sway;
+        w[1] -= settle;
+        w[5] += pelvis;
         w[4] += rollTurn;
+        if (spine != 0.0) {
+            PoseMath.addBend(w, 0.0, spine);
+        }
         if (posture == Posture.DOWNED) {
             double[] b = new double[CH];
             downed(PoseClip.BODY, b);
@@ -464,8 +532,18 @@ public final class StancePose {
         } else if (posture == Posture.DOWNED) {
             downed(bone, v);
         }
-        int o = bone * CH;
         double w = leg ? 1.0 - legGait : 1.0;
+        addDelta(bone, w, v);
+        // Rz outermost: Euler z add = turn about the parent z
+        if (leg) {
+            v[5] += w * legTurn[bone == PoseClip.RIGHT_LEG ? 0 : 1] - pelvis;
+        } else if (bone == PoseClip.HEAD || arm) {
+            v[5] -= stepSpine;
+        }
+    }
+
+    private void addDelta(int bone, double w, double[] v) {
+        int o = bone * CH;
         v[0] += w * delta[o];
         v[1] += w * delta[o + 1];
         v[2] += w * delta[o + 2];
@@ -473,9 +551,6 @@ public final class StancePose {
             // Parent frame: Euler add would turn a clip's lean with the gun hold's yaw (bladed torso leans sideways).
             eulerZYX(new Quaterniond().slerp(new Quaterniond().rotationZYX(delta[o + 5], delta[o + 4], delta[o + 3]), w)
                     .mul(new Quaterniond().rotationZYX(v[5], v[4], v[3])), v);
-        }
-        if (roll != 0.0 && leg) {
-            v[5] -= roll;
         }
         v[PoseClip.BEND_AXIS] += w * delta[o + PoseClip.BEND_AXIS];
         v[PoseClip.BEND] += w * delta[o + PoseClip.BEND];
@@ -505,8 +580,18 @@ public final class StancePose {
     /** Eye displacement in the rig local frame (x right, y up, z front) for camera eye height {@code eyeHeight}. */
     public Vec3 eyeOffsetLocal(double eyeHeight) {
         double drop = drop();
-        double r = eyeHeight + drop - PIVOT_Y;
-        return new Vec3(shift() - r * Math.sin(roll), PIVOT_Y - drop + r * Math.cos(roll) - eyeHeight, 0.0);
+        double[] e = eye(blended(s -> s.pelvis), blended(s -> s.spine), blended(s -> s.stepSpine),
+                eyeHeight + drop, WAIST_Y[posture == Posture.KNEEL ? 1 : 0]);
+        return new Vec3(shift() + blended(s -> s.sway) + e[0], e[1] - drop - blended(s -> s.settle) - eyeHeight, 0.0);
+    }
+
+    private double blended(ToDoubleFunction<StancePose> f) {
+        double d = f.applyAsDouble(this);
+        if (from == null) {
+            return d;
+        }
+        double b = from.blended(f);
+        return b + (d - b) * blend;
     }
 
     /** Body roll seen by the camera, rad (lean right => negative; PRONE side roll right => negative). */

@@ -52,9 +52,16 @@ public final class PoseMath {
                 uz = m[2] / n;
             }
         }
+        addBend(v, a * ux, a * uz);
+    }
+
+    /**
+     * Rotation vector {@code (x, 0, z)} (torso part frame; z = roll, whole-transform sense) summed onto the bend.
+     */
+    public static void addBend(double[] v, double rx, double rz) {
         double axis = -v[PoseClip.BEND_AXIS];
-        double x = Math.cos(axis) * v[PoseClip.BEND] + a * ux;
-        double z = Math.sin(axis) * v[PoseClip.BEND] + a * uz;
+        double x = Math.cos(axis) * v[PoseClip.BEND] + rx;
+        double z = Math.sin(axis) * v[PoseClip.BEND] + rz;
         if (z == 0.0) {
             v[PoseClip.BEND] = x;
             v[PoseClip.BEND_AXIS] = 0.0;

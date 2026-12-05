@@ -2,6 +2,7 @@ package com.wf.ahf.stance;
 
 import com.wf.ahf.geometry.Obb;
 import com.wf.ahf.part.HitboxPart;
+import com.wf.ahf.pose.FootIk;
 import com.wf.ahf.pose.PoseClip;
 import com.wf.ahf.rig.HumanoidRig;
 import io.netty.buffer.Unpooled;
@@ -37,30 +38,46 @@ class StanceMathTest {
         assertEquals(want.z, got.z, EPS, what + " z");
     }
 
+    /** Eye of {@code pose} (body frame {@code eye + drop}) bent about the waist, then the whole transform. */
+    private static Vec3 posedEye(StancePose pose, double eye) {
+        double waist = StancePose.WAIST_Y[pose.posture == Posture.KNEEL ? 1 : 0];
+        double neck = eye + pose.drop() - StancePose.NECK_TO_EYE - waist;
+        double head = pose.spine - pose.stepSpine;
+        Vec3 at = new Vec3(-neck * Math.sin(pose.spine) - StancePose.NECK_TO_EYE * Math.sin(head),
+                waist + neck * Math.cos(pose.spine) + StancePose.NECK_TO_EYE * Math.cos(head), 0.0);
+        HumanoidRig.LocalRig rig = pointRig(at);
+        double[] w = new double[PoseClip.CHANNELS];
+        pose.body(w);
+        HumanoidRig.applyWhole(rig, w);
+        return rig.head.center();
+    }
+
     @Test
     void eyeOffsetIsTheBodyTransformOfTheEye() {
         for (Posture posture : new Posture[]{Posture.STAND, Posture.KNEEL}) {
             double eye = posture == Posture.KNEEL ? StanceLogic.KNEEL_EYE : STAND_EYE;
             for (double lean : new double[]{-1.0, -0.4, 0.0, 0.7, 1.0}) {
                 StancePose pose = new StancePose(posture, lean, 0, 0, 0, 0, false);
-                HumanoidRig.LocalRig rig = pointRig(new Vec3(0.0, eye + pose.drop(), 0.0));
-                HumanoidRig.applyWhole(rig, new double[]{0, -pose.drop(), 0, 0, 0, pose.roll, 0, 0});
-                assertVec(new Vec3(0.0, eye, 0.0).add(pose.eyeOffsetLocal(eye)), rig.head.center(),
-                        posture + " lean " + lean + ": eye offset != rig transform of the eye point");
+                assertVec(new Vec3(0.0, eye, 0.0).add(pose.eyeOffsetLocal(eye)), posedEye(pose, eye),
+                        posture + " lean " + lean + ": eye offset != posed eye");
             }
         }
     }
 
+    /** Peek = rigid roll about the pelvis; pelvis rolls {@link StancePose#PELVIS_SHARE}, spine the rest. */
     @Test
-    void fullRightLeanMovesTheEyeRightByTheLeverArm() {
+    void fullRightLeanBendsTheSpineAndKeepsThePeek() {
         StancePose pose = new StancePose(Posture.STAND, 1.0, 0, 0, 0, 0, false);
         Vec3 off = pose.eyeOffsetLocal(STAND_EYE);
         double arm = STAND_EYE - StancePose.PIVOT_Y;
         double a = Math.toRadians(StanceLogic.LEAN_MAX_DEGREES);
         assertEquals(arm * Math.sin(a), off.x, EPS, "lateral");
-        assertEquals(arm * (Math.cos(a) - 1.0), off.y, EPS, "drop");
+        assertTrue(off.y < 0.0 && off.y > arm * (Math.cos(a) - 1.0), "drop " + off.y);
         assertEquals(0.0, off.z, EPS);
         assertEquals(-1.0, Math.signum(pose.roll), "right lean = negative roll (PlayerAnimator body frame)");
+        assertEquals(StancePose.PELVIS_SHARE * pose.roll, pose.pelvis, EPS);
+        assertEquals(pose.roll - pose.pelvis, pose.spine, EPS, "spine carries the rest");
+        assertTrue(pose.sway > 0.0, "hips shift into the lean: " + pose.sway);
     }
 
     @Test
@@ -73,15 +90,19 @@ class StanceMathTest {
         assertVec(new Vec3(0.2, 1.5 - pose.drop(), -0.1), rig.torso.center(), "kneel drop");
     }
 
+    /** Lean: each foot's x kept (model px, right +) under hip sway + pelvis roll; arms ride the body. */
     @Test
-    void legsCounterRollSoTheyStayVertical() {
-        StancePose pose = new StancePose(Posture.STAND, 1.0, 0, 0, 0, 0, false);
-        double[] leg = new double[PoseClip.CHANNELS];
-        pose.apply(PoseClip.RIGHT_LEG, leg);
-        assertEquals(-pose.roll, leg[5], EPS, "leg zRot must cancel the body roll");
-        double[] arm = {0, 0, 0, 0.1, 0.2, 0.3, 0, 0};
-        pose.apply(PoseClip.RIGHT_ARM, arm);
-        assertEquals(0.3, arm[5], EPS, "arms roll with the body");
+    void leanKeepsTheFeetPlanted() {
+        for (double lean : new double[]{-1.0, 0.5, 1.0}) {
+            StancePose pose = new StancePose(Posture.STAND, lean, 0, 0, 0, 0, false);
+            for (int leg : new int[]{PoseClip.RIGHT_LEG, PoseClip.LEFT_LEG}) {
+                double hx = leg == PoseClip.RIGHT_LEG ? 1.9 : -1.9;
+                assertEquals(hx, foot(pose, leg, hx), 1e-6, "lean " + lean + " leg " + leg);
+            }
+            double[] arm = {0, 0, 0, 0.1, 0.2, 0.3, 0, 0};
+            pose.apply(PoseClip.RIGHT_ARM, arm);
+            assertEquals(0.3, arm[5], EPS, "arms roll with the body");
+        }
     }
 
     /** Lowest point of a pitch-bent leg (thigh, shin: 6 px each, half width 2 px), blocks; roll ignored. */
@@ -129,11 +150,9 @@ class StanceMathTest {
         for (double side : new double[]{-1, 0.4, 1}) {
             StancePose pose = new StancePose(Posture.KNEEL, 0.6, 0, side, 0, 0, false);
             double eye = StanceLogic.KNEEL_EYE;
-            HumanoidRig.LocalRig rig = pointRig(new Vec3(0.0, eye + pose.drop(), 0.0));
-            double[] w = new double[PoseClip.CHANNELS];
-            pose.body(w);
-            HumanoidRig.applyWhole(rig, w);
-            assertVec(new Vec3(0.0, eye, 0.0).add(pose.eyeOffsetLocal(eye)), rig.head.center(), "side " + side);
+            assertVec(new Vec3(0.0, eye, 0.0).add(pose.eyeOffsetLocal(eye)), posedEye(pose, eye), "side " + side);
+            double rigid = pose.shift() - (eye + pose.drop() - StancePose.PIVOT_Y) * Math.sin(pose.roll);
+            assertEquals(rigid, pose.eyeOffsetLocal(eye).x, 2e-3, "peek = rigid roll's + clip shift (nominal eye)");
         }
         for (int side : new int[]{-1, 1}) {
             assertEquals(side, Math.signum(new StancePose(Posture.KNEEL, 0, 0, side, 0, 0, false).shift()), "direction");
@@ -145,16 +164,15 @@ class StanceMathTest {
 
     /**
      * Step right (model px, player right +): left foot planted the whole step; right foot planted once the weight
-     * moves ({@code side >= 4/7}). Foot = hip + 12 sin(zRot).
+     * moves ({@code side >= 4/7}). Spine takes part of the step: pelvis slides less than the eye.
      */
     @Test
     void sideStepKeepsTheFeetPlanted() {
         double rightEnd = Double.NaN;
         for (int i = 7; i >= 0; i--) {
             StancePose pose = new StancePose(Posture.STAND, 0, 0, i / 7.0, 0, 0, false);
-            double body = pose.shift() * 16.0;
-            double left = foot(pose, PoseClip.LEFT_LEG, body - 1.9);
-            double right = foot(pose, PoseClip.RIGHT_LEG, body + 1.9);
+            double left = foot(pose, PoseClip.LEFT_LEG, -1.9);
+            double right = foot(pose, PoseClip.RIGHT_LEG, 1.9);
             assertEquals(-1.9, left, 0.6, "left foot at " + i + "/7");
             if (i == 7) {
                 rightEnd = right;
@@ -163,12 +181,28 @@ class StanceMathTest {
             }
         }
         assertTrue(rightEnd > 1.9 + 4.0, "right foot stepped out: " + rightEnd);
+        StancePose full = new StancePose(Posture.STAND, 0, 0, 1, 0, 0, false);
+        assertTrue(full.stepSpine < 0.0 && full.sway < 0.0, "spine bends into the step, pelvis slides less");
+        double[] head = new double[PoseClip.CHANNELS];
+        full.apply(PoseClip.HEAD, head);
+        double[] clip = new double[PoseClip.BONES.length * PoseClip.CHANNELS];
+        StanceClips.add(StanceClips.STEP, StanceClips.STEP.endTick, 1.0, false, clip);
+        assertEquals(clip[PoseClip.HEAD * PoseClip.CHANNELS + 5] - full.stepSpine, head[5], 1e-9, "head upright");
     }
 
-    private static double foot(StancePose pose, int leg, double hip) {
+    /**
+     * Foot x (model px, right +) of a leg whose rest hip is {@code hx}: hip after pelvis slide + roll, hip -> ankle
+     * turned by the leg's channels and the pelvis roll.
+     */
+    private static double foot(StancePose pose, int leg, double hx) {
         double[] v = new double[PoseClip.CHANNELS];
+        for (int ch = 0; ch < 3; ch++) {
+            v[ch] = PoseClip.base(leg, ch);
+        }
         pose.apply(leg, v);
-        return hip + 12.0 * Math.sin(v[5]);
+        v[5] += pose.pelvis;
+        double hip = (pose.shift() + pose.sway) / FootIk.PX + hx * Math.cos(pose.pelvis);
+        return hip - FootIk.foot(v)[0];
     }
 
     @Test
