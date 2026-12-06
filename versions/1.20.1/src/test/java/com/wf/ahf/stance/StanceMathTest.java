@@ -42,7 +42,7 @@ class StanceMathTest {
     private static Vec3 posedEye(StancePose pose, double eye) {
         double waist = StancePose.WAIST_Y[pose.posture == Posture.KNEEL ? 1 : 0];
         double neck = eye + pose.drop() - StancePose.NECK_TO_EYE - waist;
-        double head = pose.spine - pose.stepSpine;
+        double head = pose.spine - StancePose.HEAD_UPRIGHT * pose.stepSpine;
         Vec3 at = new Vec3(-neck * Math.sin(pose.spine) - StancePose.NECK_TO_EYE * Math.sin(head),
                 waist + neck * Math.cos(pose.spine) + StancePose.NECK_TO_EYE * Math.cos(head), 0.0);
         HumanoidRig.LocalRig rig = pointRig(at);
@@ -187,7 +187,8 @@ class StanceMathTest {
         full.apply(PoseClip.HEAD, head);
         double[] clip = new double[PoseClip.BONES.length * PoseClip.CHANNELS];
         StanceClips.add(StanceClips.STEP, StanceClips.STEP.endTick, 1.0, false, clip);
-        assertEquals(clip[PoseClip.HEAD * PoseClip.CHANNELS + 5] - full.stepSpine, head[5], 1e-9, "head upright");
+        assertEquals(clip[PoseClip.HEAD * PoseClip.CHANNELS + 5] - StancePose.HEAD_UPRIGHT * full.stepSpine, head[5],
+                1e-9, "head rolls back HEAD_UPRIGHT of the step");
     }
 
     /**
