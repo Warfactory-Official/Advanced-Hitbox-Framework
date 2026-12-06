@@ -59,8 +59,10 @@ public final class StancePose {
 
     /** Lean roll carried by the pelvis (whole transform); rest = waist bend. */
     static final double PELVIS_SHARE = 0.2;
-    /** Share of the side step's eye shift carried by the waist bend into the step (head + arms kept upright). */
+    /** Share of the side step's eye shift carried by the waist bend into the step (held arms kept upright). */
     static final double STEP_SPINE = 0.35;
+    /** Share of the step's waist bend the head rolls back (rest = neck tilt); 1 => stiff, off the neck. */
+    static final double HEAD_UPRIGHT = 0.5;
     /** Body frame (before {@link #drop}), blocks: STAND / KNEEL waist bend pivot (torso box centre), eye. */
     static final double[] WAIST_Y = {1.056, 0.79}, EYE_Y = {1.62, 1.232};
     static final double NECK_TO_EYE = 0.12;
@@ -69,8 +71,9 @@ public final class StancePose {
     /** Head roll about the forward axis, radians; lean right => negative. Split {@link #pelvis} + waist bend. */
     public final double roll;
     /**
-     * STAND / KNEEL: pelvis roll, waist bend roll, of it the step's (head + arms counter-rolled), pelvis x over the
-     * step shift (eye x kept = rigid roll's), pelvis drop (stretched leg back on its floor point), blocks / rad.
+     * STAND / KNEEL: pelvis roll, waist bend roll, of it the step's (held arms counter-rolled, head by {@link
+     * #HEAD_UPRIGHT}), pelvis x over the step shift (eye x kept = rigid roll's), pelvis drop (stretched leg back on its
+     * floor point), blocks / rad.
      */
     double pelvis, spine, stepSpine, sway, settle;
     /** Right, left leg turn about the parent z keeping the foot's x, rad. */
@@ -90,8 +93,12 @@ public final class StancePose {
     private double scale = 1.0;
     /** Walk speed at which a KNEEL lower clip fully replaces the kneel leg deltas. */
     static final double KNEEL_GAIT_SPEED = 0.15;
-    /** KNEEL: weight of the pose set's walking lower clip over this pose's leg deltas. */
+    /** Walk speed at which STAND walking fully replaces the side step's legs (spread, turn, settle). */
+    static final double STAND_GAIT_SPEED = 0.3;
+    /** KNEEL / STAND: weight of the walking lower layers over this pose's leg deltas, leg turn and settle. */
     private double legGait;
+    /** No pose set (vanilla limb swing): arms ride the bent chest; nothing holds them level. */
+    private boolean vanillaArms;
     /** DOWNED crawl input: walk speed, walk position, {@code StanceState.WALK_*}. */
     private double gaitSpeed;
     private double gaitPos;
@@ -176,7 +183,7 @@ public final class StancePose {
         pelvis = PELVIS_SHARE * roll;
         stepSpine = -Math.asin(Math.clamp(STEP_SPINE * shift / (eye - NECK_TO_EYE - waist), -1.0, 1.0));
         spine = roll - pelvis + stepSpine;
-        sway = -(eye - PIVOT_Y) * Math.sin(roll) - eye(pelvis, spine, stepSpine, eye, waist)[0];
+        sway = -(eye - PIVOT_Y) * Math.sin(roll) - eye(pelvis, spine, HEAD_UPRIGHT * stepSpine, eye, waist)[0];
         // legs: clip pose (rest + deltas), hip moved by sway + pelvis roll; local px, x right, y up
         for (int i = 0; i < 2; i++) {
             int bone = i == 0 ? PoseClip.RIGHT_LEG : PoseClip.LEFT_LEG;
@@ -234,6 +241,7 @@ public final class StancePose {
         StancePose pose = new StancePose(eff, lean, height, side, s.rollDir(), s.rollProgress(partialTick),
                 eff == Posture.PRONE && GunPoses.libraryLying(p), GunPoses.set(p) == GunPoses.UNARMED);
         pose.lie = lie;
+        pose.vanillaArms = GunPoses.set(p) == null;
         pose.gait(p.level().isClientSide() ? p.walkAnimation.speed(partialTick) : GunPoses.walkSpeed(p),
                 p.level().isClientSide() ? p.walkAnimation.position(partialTick) : GunPoses.walkPos(p),
                 GunPoses.walkDir(p));
@@ -242,6 +250,9 @@ public final class StancePose {
             GunPoses.Selection sel = GunPoses.select(p, (float) Math.min(pose.gaitSpeed, 1.0));
             pose.legGait = sel == null || sel.lower() == null ? 0.0
                     : smooth(Math.min(pose.gaitSpeed / KNEEL_GAIT_SPEED, 1.0));
+        } else if (eff == Posture.STAND) {
+            // walking while side-stepped: the gait's legs under the slid pelvis, not the planted step stance
+            pose.legGait = smooth(Math.min(pose.gaitSpeed / STAND_GAIT_SPEED, 1.0));
         }
         if (climb > 0.0) {
             PoseClip c = StanceClips.CLIMB;
@@ -384,7 +395,7 @@ public final class StancePose {
             w[ch] += delta[PoseClip.BODY * CH + ch];
         }
         w[0] += sway;
-        w[1] -= settle;
+        w[1] -= settle * (1.0 - legGait);
         w[5] += pelvis;
         w[4] += rollTurn;
         if (spine != 0.0) {
@@ -537,8 +548,10 @@ public final class StancePose {
         // Rz outermost: Euler z add = turn about the parent z
         if (leg) {
             v[5] += w * legTurn[bone == PoseClip.RIGHT_LEG ? 0 : 1] - pelvis;
-        } else if (bone == PoseClip.HEAD || arm) {
+        } else if (arm && !vanillaArms) {
             v[5] -= stepSpine;
+        } else if (bone == PoseClip.HEAD) {
+            v[5] -= HEAD_UPRIGHT * stepSpine;
         }
     }
 
@@ -580,9 +593,10 @@ public final class StancePose {
     /** Eye displacement in the rig local frame (x right, y up, z front) for camera eye height {@code eyeHeight}. */
     public Vec3 eyeOffsetLocal(double eyeHeight) {
         double drop = drop();
-        double[] e = eye(blended(s -> s.pelvis), blended(s -> s.spine), blended(s -> s.stepSpine),
+        double[] e = eye(blended(s -> s.pelvis), blended(s -> s.spine), blended(s -> HEAD_UPRIGHT * s.stepSpine),
                 eyeHeight + drop, WAIST_Y[posture == Posture.KNEEL ? 1 : 0]);
-        return new Vec3(shift() + blended(s -> s.sway) + e[0], e[1] - drop - blended(s -> s.settle) - eyeHeight, 0.0);
+        return new Vec3(shift() + blended(s -> s.sway) + e[0],
+                e[1] - drop - blended(s -> s.settle * (1.0 - s.legGait)) - eyeHeight, 0.0);
     }
 
     private double blended(ToDoubleFunction<StancePose> f) {

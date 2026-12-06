@@ -49,6 +49,21 @@ public abstract class PlayerModelRigPoseMixin<T extends LivingEntity> extends Hu
         super(root);
     }
 
+    /**
+     * Limbs to their baked pose first: vanilla never resets head / body x, z, zRot or leg x, {@link RenderPose#parts}
+     * reads them, and one model serves every player of a skin type => a pose written there leaks into the next draw.
+     */
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("HEAD"))
+    private void ahf$restPose(T e, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw,
+                              float headPitch, CallbackInfo ci) {
+        this.head.resetPose();
+        this.body.resetPose();
+        this.rightArm.resetPose();
+        this.leftArm.resetPose();
+        this.rightLeg.resetPose();
+        this.leftLeg.resetPose();
+    }
+
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("RETURN"))
     private void ahf$rigPose(T e, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw,
                              float headPitch, CallbackInfo ci) {
