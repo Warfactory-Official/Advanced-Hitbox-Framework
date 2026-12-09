@@ -54,6 +54,12 @@ public final class BodyRenderer {
     private static PlayerModel<?> poseModel;
     private static boolean poseRigged;
     private static final float[] POSE_BEND = new float[BENDS * 2];
+    /**
+     * {@link #pose} memo: {@link #JOINT} / {@link #FRAME} hold this wearer + mesh until its next {@code setupAnim}
+     * ({@link #setPoseBends}); armour models' parts = copies of the wearer's => one solve per draw, not per piece.
+     */
+    private static PlayerModel<?> posedWearer;
+    private static BodyMesh posedMesh;
 
     private static final int J = Joint.VALUES.length;
     private static final Matrix4f[] JOINT = new Matrix4f[J];
@@ -144,10 +150,12 @@ public final class BodyRenderer {
 
     public static void setBendSource(BendSource source) {
         bendSource = source;
+        posedWearer = null;
     }
 
     /** Bends of {@code model}'s current draw; {@code rigged} (a {@code RigPose}) => arm / leg overrides off. Null model => none. */
     public static void setPoseBends(PlayerModel<?> model, float[] bends, boolean rigged) {
+        posedWearer = null;
         poseModel = model;
         poseRigged = rigged;
         if (model != null) {
@@ -173,6 +181,7 @@ public final class BodyRenderer {
     public static final ResourceManagerReloadListener RELOAD = BodyRenderer::reload;
 
     private static void reload(ResourceManager rm) {
+        posedWearer = null;
         wide = load(rm, WIDE);
         slim = load(rm, SLIM);
         JOINT_SLOTS.clear();
@@ -245,6 +254,11 @@ public final class BodyRenderer {
      * = armour => its copied parts).
      */
     public static void pose(HumanoidModel<?> model, PlayerModel<?> wearer, BodyMesh mesh) {
+        if (wearer == posedWearer && mesh == posedMesh) {
+            return;
+        }
+        posedWearer = wearer;
+        posedMesh = mesh;
         Arrays.fill(BEND, 0);
         bends(wearer, BEND);
         boolean posed = wearer == poseModel && poseRigged;

@@ -39,12 +39,11 @@ public final class GemRenderArmorRig implements ArmorRig {
             {Joint.LEFT_LEG, Joint.LEFT_KNEE, Joint.LEFT_SHIN},
             {Joint.RIGHT_LEG, Joint.RIGHT_KNEE, Joint.RIGHT_SHIN}};
 
-    private final Map<NodeTable, int[]> joints = new WeakHashMap<>();
+    private final Map<NodeTable, Table> tables = new WeakHashMap<>();
     private final Matrix4f g = new Matrix4f();
     private final Matrix4f gc = new Matrix4f();
-    private final Matrix4f rest = new Matrix4f();
+    private final Matrix4f inverse = new Matrix4f();
     private final Quaternionf q = new Quaternionf();
-    private final Vector3f t = new Vector3f();
 
     public static void install() {
         ArmorAppearances.setRig(new GemRenderArmorRig());
@@ -100,22 +99,30 @@ public final class GemRenderArmorRig implements ArmorRig {
 
     /** Root nodes + split joints from {@link BodyRenderer#frame}. */
     void write(NodeTable table, float[] state, int[] slots, BodyMesh wide) {
-        int[] split = joints.computeIfAbsent(table, k -> lookup(k, slots));
+        Table cached = tables.get(table);
+        if (cached == null || cached.wide != wide) {
+            cached = new Table(table, slots, wide);
+            tables.put(table, cached);
+        }
+        int[] split = cached.split;
         int[] parents = table.parentSlots();
         for (int i = 0; i < slots.length; i++) {
             int slot = slots[i];
             if (slot < 0 || parents[slot] >= 0) {
                 continue;
             }
-            Joint root = JOINTS[i][0];
-            global(table, slot, root, wide, BodyRenderer.frame(root), g);
+            Matrix4f rest = cached.rest[i];
+            global(BodyRenderer.frame(JOINTS[i][0]), rest, g);
             table.setTranslation(state, slot, g.m30(), g.m31(), g.m32());
             table.setRotation(state, slot, g.getNormalizedRotation(q));
+            if (split[i * 2] >= 0 || split[i * 2 + 1] >= 0) {
+                inverse.set(g).invertAffine();
+            }
             for (int k = 1; k <= 2; k++) {
                 int joint = split[i * 2 + k - 1];
                 if (joint >= 0) {
-                    global(table, slot, root, wide, BodyRenderer.frame(JOINTS[i][k]), gc);
-                    gc.mulLocal(rest.set(g).invertAffine());
+                    global(BodyRenderer.frame(JOINTS[i][k]), rest, gc);
+                    gc.mulLocal(inverse);
                     table.setTranslation(state, joint, gc.m30(), gc.m31(), gc.m32());
                     table.setRotation(state, joint, gc.getNormalizedRotation(q));
                 }
@@ -123,13 +130,36 @@ public final class GemRenderArmorRig implements ArmorRig {
         }
     }
 
-    /** {@code out = S F T(S r - p) S R_rest}: node space -> glTF model space under part frame {@code frame}. */
-    private void global(NodeTable table, int slot, Joint root, BodyMesh wide, Matrix4f frame, Matrix4f out) {
-        t.set(-table.restTranslation(slot, 0) - wide.pivot(root, 0) / 16,
-                -table.restTranslation(slot, 1) - wide.pivot(root, 1) / 16,
-                table.restTranslation(slot, 2) - wide.pivot(root, 2) / 16);
-        table.restRotation(slot, q);
-        out.scaling(-1, -1, 1).mul(frame).translate(t).scale(-1, -1, 1).rotate(q);
+    /** {@code out = S F rest}: node space -> glTF model space under part frame {@code frame}. */
+    private static void global(Matrix4f frame, Matrix4f rest, Matrix4f out) {
+        out.set(frame).scaleLocal(-1, -1, 1).mul(rest);
+    }
+
+    /** Per node table: split joint slots + {@code T(S r - p) S R_rest} per root part (constant per table + mesh). */
+    private static final class Table {
+        final BodyMesh wide;
+        final int[] split;
+        final Matrix4f[] rest;
+
+        Table(NodeTable table, int[] slots, BodyMesh wide) {
+            this.wide = wide;
+            split = lookup(table, slots);
+            rest = new Matrix4f[slots.length];
+            Quaternionf q = new Quaternionf();
+            for (int i = 0; i < slots.length; i++) {
+                int slot = slots[i];
+                if (slot < 0) {
+                    continue;
+                }
+                Joint root = JOINTS[i][0];
+                table.restRotation(slot, q);
+                rest[i] = new Matrix4f().translation(-table.restTranslation(slot, 0) - wide.pivot(root, 0) / 16,
+                                -table.restTranslation(slot, 1) - wide.pivot(root, 1) / 16,
+                                table.restTranslation(slot, 2) - wide.pivot(root, 2) / 16)
+                        .scale(-1, -1, 1)
+                        .rotate(q);
+            }
+        }
     }
 
     private static int[] lookup(NodeTable table, int[] slots) {
