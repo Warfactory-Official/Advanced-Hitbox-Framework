@@ -23,6 +23,13 @@ ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.ahf]]
+modId = "gemrender"
+mandatory = true
+versionRange = "[0.2.0,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.ahf]]
 modId = "playeranimator"
 mandatory = false
 versionRange = "[1.0.2-rc1+1.20,)"

@@ -71,8 +71,7 @@ prism {
                     resolutionStrategy.cacheChangingModulesFor(0, "seconds")
                     resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
                 }
-                dependencies.add("compileOnly", "com.wf.gemrender:gemrender-1.20.1:0.1.17-SNAPSHOT")
-                dependencies.add("testImplementation", "com.wf.gemrender:gemrender-1.20.1:0.1.17-SNAPSHOT")
+                dependencies.add("modImplementation", "com.wf.gemrender:gemrender-1.20.1:[0.2.0-SNAPSHOT,1)")
                 val forge = extensions.getByType<net.neoforged.moddevgradle.legacyforge.dsl.LegacyForgeExtension>()
                 forge.addModdingDependenciesTo(gametest)
                 forge.addModdingDependenciesTo(sourceSets.getByName("test"))

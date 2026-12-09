@@ -3,7 +3,7 @@ package com.wf.ahf.client.compat;
 import com.wf.ahf.body.BodyMesh;
 import com.wf.ahf.body.BodyMesh.Joint;
 import com.wf.ahf.client.body.BodyRenderer;
-import com.wf.gemrender.direct.GemRenderArmorModel;
+import com.wf.gemrender.direct.ArmorRig;
 import com.wf.gemrender.gltf.NodeTable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -41,7 +41,7 @@ class GemRenderArmorRigTest {
         List<Joint> jointOf = new ArrayList<>();
         int[] slots = new int[parts.length];
         for (int i = 0; i < parts.length; i++) {
-            String name = GemRenderArmorModel.PARTS.get(i);
+            String name = ArmorRig.PARTS.get(i);
             Joint root = parts[i][0];
             slots[i] = names.size();
             names.add(name);

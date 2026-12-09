@@ -58,9 +58,9 @@ public final class StancePose {
     }
 
     /** Lean roll carried by the pelvis (whole transform); rest = waist bend. */
-    static final double PELVIS_SHARE = 0.2;
+    public static final double PELVIS_SHARE = 0.2;
     /** Share of the side step's eye shift carried by the waist bend into the step (held arms kept upright). */
-    static final double STEP_SPINE = 0.35;
+    public static final double STEP_SPINE = 0.35;
     /** Share of the step's waist bend the head rolls back (rest = neck tilt); 1 => stiff, off the neck. */
     static final double HEAD_UPRIGHT = 0.5;
     /** Body frame (before {@link #drop}), blocks: STAND / KNEEL waist bend pivot (torso box centre), eye. */

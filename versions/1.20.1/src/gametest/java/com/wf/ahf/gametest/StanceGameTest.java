@@ -181,10 +181,9 @@ public class StanceGameTest {
                 helper.assertTrue(Math.abs(dx - headArm * Math.sin(a)) < 1.0e-3,
                         "head moved " + dx + " right, want " + headArm * Math.sin(a));
                 double torsoTilt = Math.toDegrees(Math.acos(Math.abs(leaned.torso.axisY().y)));
-                helper.assertTrue(Math.abs(torsoTilt - StanceLogic.LEAN_MAX_DEGREES) < 0.5,
-                        "torso tilt " + torsoTilt);
-                helper.assertTrue(Math.abs(leaned.rightLeg.axisY().y) > 0.999 && Math.abs(leaned.leftLeg.axisY().y) > 0.999,
-                        "legs must stay vertical under lean");
+                // Torso box = pelvis share of the roll; waist bend above it carries the rest. Planted feet: StanceMathTest.
+                double wantTilt = StancePose.PELVIS_SHARE * StanceLogic.LEAN_MAX_DEGREES;
+                helper.assertTrue(Math.abs(torsoTilt - wantTilt) < 0.5, "torso tilt " + torsoTilt + " != " + wantTilt);
                 helper.assertTrue(StancePose.of(p, 1.0F) != null && AhfStances.active(p)
                         == PostureStance.UPRIGHT, "leaning player not on the upright stance");
                 ServerLevel level = helper.getLevel();
@@ -239,11 +238,14 @@ public class StanceGameTest {
                 HumanoidRig.LocalRig stepped = HumanoidRig.compute(p);
                 Vec3 head = stepped.head.center().subtract(upright.head.center());
                 double ground = StancePose.of(p, 1.0F).ground();
-                helper.assertTrue(Math.abs(head.x - step.shift()) < 1.0e-3
-                                && Math.abs(head.y + step.drop() + ground) < 1.0e-3,
-                        "head moved " + head);
+                // Eye moves the full step; neck tilts the head past it; waist bend => pelvis slides less.
+                Vec3 eye = StancePose.of(p, 1.0F).eyeOffsetLocal(1.62);
+                helper.assertTrue(Math.abs(eye.x - step.shift()) < 1.0e-3 && head.x >= eye.x - 1.0e-3
+                                && Math.abs(head.y - eye.y - ground) < 1.0e-3,
+                        "head moved " + head + ", eye " + eye);
                 Vec3 torso = stepped.torso.center().subtract(upright.torso.center());
-                helper.assertTrue(Math.abs(torso.x - step.shift()) < 0.05, "torso moved " + torso);
+                helper.assertTrue(Math.abs(torso.x - (1.0 - StancePose.STEP_SPINE) * step.shift()) < 0.02,
+                        "torso moved " + torso);
             } finally {
                 p.discard();
             }

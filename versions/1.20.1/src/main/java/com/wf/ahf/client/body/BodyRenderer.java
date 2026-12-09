@@ -1,11 +1,17 @@
 package com.wf.ahf.client.body;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wf.ahf.Ahf;
 import com.wf.ahf.body.BodyMesh;
 import com.wf.ahf.body.BodyMesh.Joint;
 import com.wf.ahf.body.BodyMesh.Part;
+import com.wf.gemrender.asset.GemRenderModels;
+import com.wf.gemrender.asset.ModelCache;
+import com.wf.gemrender.direct.EntityAppearance;
+import com.wf.gemrender.direct.TextureSlots;
+import com.wf.gemrender.gltf.GemRenderGltfModel;
+import com.wf.gemrender.gltf.GltfPaletteLayout;
+import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -13,15 +19,19 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.entity.HumanoidArm;
-import org.joml.Matrix3f;
+import net.minecraft.world.entity.LivingEntity;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Locale;
+import java.util.Map;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Draws {@link PlayerModel} as the jointed body GLB instead of its cubes: vanilla part poses, plus PlayerAnimator
@@ -49,8 +59,6 @@ public final class BodyRenderer {
     private static final Matrix4f[] JOINT = new Matrix4f[J];
     /** Joint frames: root part space (part pivot origin, blocks) -> posed model space. */
     static final Matrix4f[] FRAME = new Matrix4f[J];
-    private static final Matrix4f[] VIEW = new Matrix4f[J];
-    private static final Matrix3f[] NORMAL = new Matrix3f[J];
     private static final float[] BEND = new float[BENDS * 2];
     private static final PoseStack PART = new PoseStack();
     private static final Matrix4f M = new Matrix4f();
@@ -61,17 +69,69 @@ public final class BodyRenderer {
     private static final Matrix4f TMP = new Matrix4f();
     private static final Quaternionf Q = new Quaternionf();
     private static final Quaternionf ID = new Quaternionf();
-    private static final Vector3f P = new Vector3f();
-    private static final Vector3f N = new Vector3f();
 
     static {
         for (int i = 0; i < J; i++) {
             JOINT[i] = new Matrix4f();
             FRAME[i] = new Matrix4f();
-            VIEW[i] = new Matrix4f();
-            NORMAL[i] = new Matrix3f();
         }
     }
+
+    private static final ModelCache.Handle<GemRenderGltfModel> WIDE_MODEL = GemRenderModels.handle(WIDE);
+    private static final ModelCache.Handle<GemRenderGltfModel> SLIM_MODEL = GemRenderModels.handle(SLIM);
+    /** glTF body (y up, front +z) -> PlayerModel rest space (blocks, y down, front -z): BodyMesh's conversion. */
+    private static final Matrix4f GLTF_TO_MODEL = new Matrix4f().translation(0, 1.5F, 0).scale(1, -1, -1);
+    /** Per imported body: palette slot of each {@link Joint}. */
+    private static final Map<GemRenderGltfModel, int[]> JOINT_SLOTS = new IdentityHashMap<>();
+    /** Model and skin of the draw {@link #SLOTS} binds. */
+    private static PlayerModel<?> drawn;
+    private static ResourceLocation skin;
+    private static final Map<String, Part> SLOT_PARTS = new HashMap<>();
+
+    static {
+        for (Part p : Part.VALUES) {
+            SLOT_PARTS.put("player_skin/" + p.name().toLowerCase(Locale.ROOT), p);
+        }
+    }
+    /** {@code player_skin/<part>} -> skin while that part is visible: a hidden part's slot unbound => not drawn. */
+    private static final TextureSlots SLOTS = slot -> {
+        Part part = SLOT_PARTS.get(slot);
+        ModelPart mp = part == null ? null : part(drawn, part);
+        return mp != null && mp.visible && !mp.skipDraw ? skin : null;
+    };
+
+    /** {@link PlayerModel} -> jointed body GLB; registered for {@code PlayerModel} and subclasses. */
+    public static final EntityAppearance APPEARANCE = new EntityAppearance() {
+        @Nullable
+        @Override
+        public GemRenderGltfModel model(@Nullable LivingEntity entity, EntityModel<?> model) {
+            return model instanceof PlayerModel<?> player && mesh(player) != null
+                    ? (((SlimArms) player).ahf$slim() ? SLIM_MODEL : WIDE_MODEL).get() : null;
+        }
+
+        @Override
+        public boolean pose(@Nullable LivingEntity entity, EntityModel<?> model, GemRenderGltfModel gltf,
+                            Matrix4f[] palette) {
+            PlayerModel<?> player = (PlayerModel<?>) model;
+            BodyMesh mesh = mesh(player);
+            if (mesh == null) {
+                return false;
+            }
+            BodyRenderer.pose(player, player, mesh);
+            int[] slots = JOINT_SLOTS.computeIfAbsent(gltf, BodyRenderer::jointSlots);
+            for (int i = 0; i < J; i++) {
+                palette[slots[i]].set(JOINT[i]).mul(GLTF_TO_MODEL);
+            }
+            return true;
+        }
+
+        @Override
+        public TextureSlots slots(@Nullable LivingEntity entity, EntityModel<?> model, ResourceLocation texture) {
+            drawn = (PlayerModel<?>) model;
+            skin = texture;
+            return SLOTS;
+        }
+    };
 
     private BodyRenderer() {
     }
@@ -114,6 +174,7 @@ public final class BodyRenderer {
     private static void reload(ResourceManager rm) {
         wide = load(rm, WIDE);
         slim = load(rm, SLIM);
+        JOINT_SLOTS.clear();
     }
 
     private static BodyMesh load(ResourceManager rm, ResourceLocation id) {
@@ -124,34 +185,21 @@ public final class BodyRenderer {
         }
     }
 
-    /** False => caller draws the vanilla cubes. */
-    public static boolean render(PlayerModel<?> model, boolean slimArms, PoseStack pose, VertexConsumer vc, int light,
-                                 int overlay, float r, float g, float b, float a) {
-        BodyMesh mesh = slimArms ? slim : wide;
-        if (!enabled || mesh == null || model.young) {
-            return false;
+    private static int[] jointSlots(GemRenderGltfModel gltf) {
+        GltfPaletteLayout layout = gltf.layout();
+        GltfPaletteLayout.SkinBlock block = layout.skins().get(0);
+        int[] slots = new int[J];
+        Arrays.fill(slots, -1);
+        for (int j = 0; j < block.jointSlots().length; j++) {
+            Joint joint = Joint.valueOf(layout.nodes().get(block.jointSlots()[j]).getName().toUpperCase(Locale.ROOT));
+            slots[joint.ordinal()] = block.base() + j;
         }
-        pose(model, model, mesh);
-        Matrix4f view = pose.last().pose();
-        for (int i = 0; i < J; i++) {
-            view.mul(JOINT[i], VIEW[i]);
-            VIEW[i].normal(NORMAL[i]);
-        }
-        for (Part part : Part.VALUES) {
-            ModelPart mp = part(model, part);
-            float[] c = mesh.corners[part.ordinal()];
-            if (!mp.visible || mp.skipDraw || c == null) {
-                continue;
-            }
-            byte[] cj = mesh.joints[part.ordinal()];
-            for (int k = 0, o = 0; k < cj.length; k++, o += BodyMesh.STRIDE) {
-                int j = cj[k];
-                VIEW[j].transformPosition(c[o], c[o + 1], c[o + 2], P);
-                NORMAL[j].transform(c[o + 3], c[o + 4], c[o + 5], N).normalize();
-                vc.vertex(P.x, P.y, P.z, r, g, b, a, c[o + 6], c[o + 7], overlay, light, N.x, N.y, N.z);
+        for (Joint j : Joint.VALUES) {
+            if (slots[j.ordinal()] < 0) {
+                throw new IllegalStateException(WIDE + ": skin lacks joint " + j);
             }
         }
-        return true;
+        return slots;
     }
 
     /** {@link #pose}'s frame for {@code j}. */
