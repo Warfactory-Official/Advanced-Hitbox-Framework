@@ -1,7 +1,6 @@
 package com.wf.ahf.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wf.ahf.client.body.BodyRenderer;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
@@ -15,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Player cubes -> jointed body ({@link BodyRenderer}); held items follow the bends. */
+/** Slim arms for {@link BodyRenderer}; held items follow the bends. */
 @Mixin(PlayerModel.class)
 public abstract class PlayerModelMixin<T extends LivingEntity> extends HumanoidModel<T> implements BodyRenderer.SlimArms {
 
@@ -30,13 +29,6 @@ public abstract class PlayerModelMixin<T extends LivingEntity> extends HumanoidM
     @Override
     public boolean ahf$slim() {
         return slim;
-    }
-
-    @Override
-    public void renderToBuffer(PoseStack pose, VertexConsumer vc, int light, int overlay, int color) {
-        if (!BodyRenderer.render((PlayerModel<?>) (Object) this, slim, pose, vc, light, overlay, color)) {
-            super.renderToBuffer(pose, vc, light, overlay, color);
-        }
     }
 
     @Inject(method = "translateToHand", at = @At("HEAD"))

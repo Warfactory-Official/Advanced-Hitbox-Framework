@@ -5,7 +5,7 @@ import com.wf.ahf.body.BodyMesh.Joint;
 import com.wf.ahf.client.body.ArmorRenderer;
 import com.wf.ahf.client.body.BodyRenderer;
 import com.wf.gemrender.direct.ArmorRig;
-import com.wf.gemrender.direct.GemRenderArmorModel;
+import com.wf.gemrender.direct.ArmorAppearances;
 import com.wf.gemrender.gltf.NodeTable;
 import com.wf.gemrender.gltf.RigPatch;
 import com.wf.gemrender.vendor.jgltf.model.NodeModel;
@@ -30,7 +30,7 @@ public final class GemRenderArmorRig implements ArmorRig {
     public static final String RING = ".ahf_ring", BENT = ".ahf_bent";
     /** |d| below, blocks => on the cut plane (ring). */
     private static final float ON = 1e-5F;
-    /** Per {@link GemRenderArmorModel#PARTS}: rigid, ring, bent; ring null = unsplit. */
+    /** Per {@link ArmorRig#PARTS}: rigid, ring, bent; ring null = unsplit. */
     private static final Joint[][] JOINTS = {
             {Joint.HEAD, null, null},
             {Joint.BODY, Joint.WAIST, Joint.CHEST},
@@ -47,7 +47,7 @@ public final class GemRenderArmorRig implements ArmorRig {
     private final Vector3f t = new Vector3f();
 
     public static void install() {
-        GemRenderArmorModel.setRig(new GemRenderArmorRig());
+        ArmorAppearances.setRig(new GemRenderArmorRig());
     }
 
     @Override
@@ -58,7 +58,7 @@ public final class GemRenderArmorRig implements ArmorRig {
         }
         for (int i = 0; i < JOINTS.length; i++) {
             Joint[] j = JOINTS[i];
-            String name = bones.get(GemRenderArmorModel.PARTS.get(i));
+            String name = bones.get(ArmorRig.PARTS.get(i));
             NodeModel owner = name == null || j[1] == null ? null : rig.node(name);
             if (owner == null || owner.getSkinModel() != null) {
                 continue;

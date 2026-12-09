@@ -5,6 +5,8 @@ import com.wf.ahf.client.body.BodyRenderer;
 import com.wf.ahf.client.compat.GemRenderArmorRig;
 import com.wf.ahf.client.compat.PlayerAnimBends;
 import com.wf.ahf.client.compat.PlayerAnimSampler;
+import com.wf.gemrender.direct.EntityAppearances;
+import net.minecraft.client.model.PlayerModel;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -24,9 +26,8 @@ public final class AhfClientSetup {
             event.enqueueWork(PlayerAnimSampler::register);
             event.enqueueWork(PlayerAnimBends::register);
         }
-        if (ModList.get().isLoaded("gemrender")) {
-            GemRenderArmorRig.install();
-        }
+        GemRenderArmorRig.install();
+        EntityAppearances.register(PlayerModel.class, BodyRenderer.APPEARANCE);
     }
 
     @SubscribeEvent

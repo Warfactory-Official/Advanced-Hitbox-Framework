@@ -65,9 +65,14 @@ class Glb:
         self.doc = {'asset': {'version': '2.0', 'generator': 'AHF tools/ahf.py body'}, 'scene': 0,
                     'scenes': [{'nodes': [0]}], 'nodes': [], 'meshes': [], 'skins': [], 'accessors': [],
                     'bufferViews': [], 'buffers': [],
-                    'materials': [{'name': 'player_skin', 'extras': {'textureSlot': 'player_skin'},
-                                   'alphaMode': 'BLEND', 'doubleSided': False,
-                                   'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 1.0}}]}
+                    'materials': []}
+
+    def material(self, part):
+        """Texture slot per part (`player_skin/<part>`): a hidden ModelPart = its slot left unbound."""
+        self.doc['materials'].append({'name': f'player_skin/{part}', 'extras': {'textureSlot': f'player_skin/{part}'},
+                                      'alphaMode': 'MASK', 'alphaCutoff': 0.1, 'doubleSided': False,
+                                      'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 1.0}})
+        return len(self.doc['materials']) - 1
 
     def accessor(self, rows, kind, fmt, component, target=None, bounds=False):
         while len(self.bin) % 4:
@@ -180,7 +185,7 @@ def body(slim):
             'TEXCOORD_0': g.accessor(tex, 'VEC2', 'f', 5126, 34962),
             'JOINTS_0': g.accessor(jnt, 'VEC4', 'H', 5123, 34962),
             'WEIGHTS_0': g.accessor([(1.0, 0.0, 0.0, 0.0)] * len(pos), 'VEC4', 'f', 5126, 34962)},
-            'indices': g.accessor(tris, 'SCALAR', 'H', 5123, 34963), 'material': 0,
+            'indices': g.accessor(tris, 'SCALAR', 'H', 5123, 34963), 'material': g.material(name),
             'extras': {'part': name}})
     g.doc['meshes'].append({'name': 'player', 'primitives': primitives})
     nodes.append({'name': 'player_mesh', 'mesh': 0, 'skin': 0})
