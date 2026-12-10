@@ -311,6 +311,8 @@ public final class StanceLogic {
             s.steer(p.getX() - p.xo, p.getZ() - p.zo, s.bodyYaw);
         } else {
             float speedO = s.walkSpeed;
+            s.lookYawO = s.lookYaw;
+            s.lookPitchO = s.lookPitch;
             long view = p.level().getGameTime() - AhfConfig.lagCompInterpTicks();
             if (s.stamp - view > REPLAY_REWIND_TICKS && Replay.active()) {
                 // The replay seeked back: what is queued is from the time the clock has left, and would apply late.
@@ -339,6 +341,17 @@ public final class StanceLogic {
             rollMotion(p, s);
         }
         resolvePose(p, s);
+    }
+
+    /** C2S head look (free look), deg; cosmetic + head rig, unacked. */
+    public static void handleLook(ServerPlayer p, float yaw, float pitch) {
+        if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
+            return;
+        }
+        StanceState s = AhfStance.getOrCreate(p);
+        s.lookYaw = s.lookYawO = Mth.clamp(yaw, -180.0F, 180.0F);
+        s.lookPitch = s.lookPitchO = Mth.clamp(pitch, -90.0F, 90.0F);
+        s.dirty |= StanceState.LOOK;
     }
 
     /** Roll start: PRONE (not crawl / DOWNED), not rolling, dir +-1. */

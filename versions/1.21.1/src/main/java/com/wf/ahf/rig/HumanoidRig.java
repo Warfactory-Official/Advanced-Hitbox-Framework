@@ -346,6 +346,10 @@ public final class HumanoidRig {
             head.xRot += turn[0];
             head.zRot += turn[1];
         }
+        if (sampler == null && AhfStance.headLook(victim, pt, turn)) {
+            head.yRot += turn[0] * Mth.DEG_TO_RAD;
+            head.xRot += turn[1] * Mth.DEG_TO_RAD;
+        }
         if (sampler == null && (stancePose != null || GunPoses.select(victim, 0.0F) != null)) {
             double[][] v = new double[PoseClip.LEFT_ARM + 1][];
             Part[] upperParts = {head, body, rightArm, leftArm};

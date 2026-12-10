@@ -2,6 +2,7 @@ package com.wf.ahf.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wf.ahf.client.body.BodyRenderer;
+import com.wf.ahf.client.body.FirstPersonBody;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -31,8 +32,13 @@ public abstract class PlayerModelMixin<T extends LivingEntity> extends HumanoidM
         return slim;
     }
 
-    @Inject(method = "translateToHand", at = @At("HEAD"))
+    /** {@link FirstPersonBody} real arm: solved forearm frame replaces the arm transform + bends. */
+    @Inject(method = "translateToHand", at = @At("HEAD"), cancellable = true)
     private void ahf$handPre(HumanoidArm side, PoseStack stack, CallbackInfo ci) {
+        if (FirstPersonBody.hand(side, stack)) {
+            ci.cancel();
+            return;
+        }
         BodyRenderer.handPre((PlayerModel<?>) (Object) this, slim, stack);
     }
 

@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "EntityEyeMixin",
+    "EntitySprintDustMixin",
     "EntityTeleportMixin",
     "PlayerInvoker",
     "PlayerTeleportMixin",
@@ -14,9 +15,13 @@
   ],
   "client": [
     "CameraMixin",
+    "EntityRenderDispatcherShadowMixin",
+    "GameRendererFirstPersonMixin",
+    "HumanoidArmorLayerInvoker",
     "HumanoidArmorLayerMixin",
     "ItemInHandLayerPoseMixin",
     "LevelRendererFirstPersonMixin",
+    "LivingEntityRendererAccessor",
     "LivingEntityRendererFirstPersonMixin",
     "PlayerModelMixin",
     "PlayerModelRigPoseMixin",

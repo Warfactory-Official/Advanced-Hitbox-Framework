@@ -2,6 +2,7 @@ package com.wf.ahf.client;
 
 import com.wf.ahf.Ahf;
 import com.wf.ahf.network.StanceIntentPacket;
+import com.wf.ahf.network.StanceLookPacket;
 import com.wf.ahf.network.StanceRollPacket;
 import com.wf.ahf.stance.AhfStance;
 import com.wf.ahf.stance.Posture;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -46,6 +48,35 @@ public final class StanceClient {
         }
         PacketDistributor.sendToServer(new StanceRollPacket(dir));
         return true;
+    }
+
+    /** Look last sent; resent past {@link #LOOK_EPSILON} deg, at most once a tick. */
+    private static float sentYaw, sentPitch;
+    private static final float LOOK_EPSILON = 0.5F;
+
+    /** Owner's head look off the view (free look), deg, MC yaw / pitch signs; per frame, 0 when centred. */
+    public static void look(float yaw, float pitch) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p != null) {
+            AhfStance.getOrCreate(p).ownLook(yaw, pitch);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        StanceState s = p == null ? null : AhfStance.get(p);
+        if (s == null) {
+            return;
+        }
+        float yaw = s.lookYaw(), pitch = s.lookPitch();
+        boolean centred = yaw == 0.0F && pitch == 0.0F;
+        if (centred ? sentYaw != 0.0F || sentPitch != 0.0F
+                : Math.abs(yaw - sentYaw) > LOOK_EPSILON || Math.abs(pitch - sentPitch) > LOOK_EPSILON) {
+            sentYaw = yaw;
+            sentPitch = pitch;
+            PacketDistributor.sendToServer(new StanceLookPacket(yaw, pitch));
+        }
     }
 
     /** Rolling: movement input dropped (the roll moves the body). */

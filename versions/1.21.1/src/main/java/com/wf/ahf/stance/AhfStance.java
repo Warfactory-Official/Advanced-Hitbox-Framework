@@ -147,6 +147,47 @@ public final class AhfStance {
         return allowed >= len ? off : dir.scale(allowed);
     }
 
+    /** Head turn limit off the body, deg (head look on top of the vanilla head yaw). */
+    public static final float HEAD_YAW_MAX = 85.0F;
+    /** Neck pivot -> eye along the head's look, blocks; up = {@link StancePose#NECK_TO_EYE}. */
+    static final double EYE_FORWARD = 0.1;
+
+    /** Head look off the view (free look), deg, clamped to the head's reach: {@code out} = yaw, pitch; false => none. */
+    public static boolean headLook(LivingEntity e, float partialTick, float[] out) {
+        StanceState s = e instanceof Player p ? get(p) : null;
+        if (s == null) {
+            return false;
+        }
+        s.look(partialTick, out);
+        if (out[0] == 0.0F && out[1] == 0.0F) {
+            return false;
+        }
+        float head = Mth.wrapDegrees(Mth.rotLerp(partialTick, e.yHeadRotO, e.yHeadRot)
+                - Mth.rotLerp(partialTick, e.yBodyRotO, e.yBodyRot));
+        out[0] = Mth.clamp(head + out[0], -HEAD_YAW_MAX, HEAD_YAW_MAX) - head;
+        float pitch = e.getViewXRot(partialTick);
+        out[1] = Mth.clamp(pitch + out[1], -90.0F, 90.0F) - pitch;
+        return true;
+    }
+
+    /**
+     * Free-look camera displacement, world: eye orbits the neck by {@link #headLook}, clamped against colliders; camera
+     * only (shots keep {@code getEyePosition}). ZERO without a look.
+     */
+    public static Vec3 lookOffset(Player p, float partialTick, Vec3 base) {
+        float[] look = new float[2];
+        if (!headLook(p, partialTick, look)) {
+            return Vec3.ZERO;
+        }
+        float yaw = p.getViewYRot(partialTick), pitch = p.getViewXRot(partialTick);
+        return clamp(p, base, eyeFromNeck(pitch + look[1], yaw + look[0]).subtract(eyeFromNeck(pitch, yaw)));
+    }
+
+    private static Vec3 eyeFromNeck(float pitch, float yaw) {
+        return Vec3.directionFromRotation(pitch, yaw).scale(EYE_FORWARD)
+                .add(Vec3.directionFromRotation(pitch - 90.0F, yaw).scale(StancePose.NECK_TO_EYE));
+    }
+
     /** Leaned eye for the {@code getEyePosition} mixins. */
     public static Vec3 leanEye(Player p, Vec3 eye, float partialTick) {
         Vec3 off = eyeOffset(p, partialTick, eye);

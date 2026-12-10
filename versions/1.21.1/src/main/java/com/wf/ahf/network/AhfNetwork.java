@@ -20,7 +20,7 @@ public final class AhfNetwork {
     }
 
     private static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("2");
+        PayloadRegistrar registrar = event.registrar("3");
 
         registrar.playToServer(
                 PoseStreamPacket.TYPE,
@@ -39,6 +39,9 @@ public final class AhfNetwork {
 
         registrar.playToServer(StanceRollPacket.TYPE, StanceRollPacket.STREAM_CODEC,
                 (packet, ctx) -> ctx.enqueueWork(() -> StanceLogic.handleRoll((ServerPlayer) ctx.player(), packet.dir())));
+        registrar.playToServer(StanceLookPacket.TYPE, StanceLookPacket.STREAM_CODEC,
+                (packet, ctx) -> ctx.enqueueWork(
+                        () -> StanceLogic.handleLook((ServerPlayer) ctx.player(), packet.yaw(), packet.pitch())));
         registrar.playToServer(StanceIntentPacket.TYPE, StanceIntentPacket.STREAM_CODEC,
                 (packet, ctx) -> ctx.enqueueWork(
                         () -> StanceLogic.handleIntent((ServerPlayer) ctx.player(), packet.seq(), packet.request())));

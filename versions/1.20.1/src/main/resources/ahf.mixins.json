@@ -6,6 +6,7 @@
   "refmap": "ahf.refmap.json",
   "mixins": [
     "EntityEyeMixin",
+    "EntitySprintDustMixin",
     "EntityTeleportMixin",
     "PlayerInvoker",
     "PlayerStanceMixin",
@@ -16,9 +17,13 @@
   ],
   "client": [
     "CameraMixin",
+    "EntityRenderDispatcherShadowMixin",
+    "GameRendererFirstPersonMixin",
+    "HumanoidArmorLayerInvoker",
     "HumanoidArmorLayerMixin",
     "ItemInHandLayerPoseMixin",
     "LevelRendererFirstPersonMixin",
+    "LivingEntityRendererAccessor",
     "LivingEntityRendererFirstPersonMixin",
     "PlayerModelMixin",
     "PlayerModelRigPoseMixin",

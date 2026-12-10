@@ -23,7 +23,7 @@ public abstract class CameraMixin {
         if (entity instanceof Player p) {
             Vec3 off = AhfStance.eyeOffset(p, partialTick, new Vec3(x, y, z));
             original.call(camera, x + off.x, y + off.y, z + off.z);
-            FirstPersonBody.placed(camera);
+            FirstPersonBody.placed(camera, Vec3.ZERO);
             return;
         }
         original.call(camera, x, y, z);

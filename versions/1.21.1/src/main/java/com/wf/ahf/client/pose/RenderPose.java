@@ -8,10 +8,12 @@ import com.wf.ahf.pose.FootIk;
 import com.wf.ahf.pose.GunPoses;
 import com.wf.ahf.pose.PoseClip;
 import com.wf.ahf.rig.HumanoidRig;
+import com.wf.ahf.stance.AhfStance;
 import com.wf.ahf.stance.StancePose;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
@@ -238,6 +240,10 @@ public final class RenderPose {
         if (AhfHooks.headTurn(e, TURN)) {
             V[PoseClip.HEAD][3] += TURN[0];
             V[PoseClip.HEAD][5] += TURN[1];
+        }
+        if (AhfStance.headLook(e, pt, TURN)) {
+            V[PoseClip.HEAD][4] += TURN[0] * Mth.DEG_TO_RAD;
+            V[PoseClip.HEAD][3] += TURN[1] * Mth.DEG_TO_RAD;
         }
         HumanoidRig.plantFeet(e, pt, V[PoseClip.RIGHT_LEG], V[PoseClip.LEFT_LEG], CARRIED, V[PoseClip.BODY]);
         PoseClip.socket(V, ((BodyRenderer.SlimArms) m).ahf$slim());

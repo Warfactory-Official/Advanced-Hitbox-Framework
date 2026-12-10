@@ -17,6 +17,7 @@ public final class StanceState {
     static final int LOCKS = 2;
     static final int YAW = 4;
     static final int WALK = 8;
+    static final int LOOK = 16;
     static final int ALL = TARGETS | LOCKS;
     /** Server walk speed: displacement averaged over this many ticks (move packets bunch under jitter). */
     static final int WALK_WINDOW = 3;
@@ -51,6 +52,11 @@ public final class StanceState {
     float aimYaw;
     float aimPitch;
     int seq;
+    /** Head look off the view (free look), deg, MC yaw / pitch signs; owner: live per frame, else synced ({@code LOOK}). */
+    float lookYaw;
+    float lookPitch;
+    float lookYawO;
+    float lookPitchO;
 
     boolean downed;
     boolean crawl;
@@ -275,6 +281,26 @@ public final class StanceState {
 
     public float aimPitch() {
         return aimPitch;
+    }
+
+    public float lookYaw() {
+        return lookYaw;
+    }
+
+    public float lookPitch() {
+        return lookPitch;
+    }
+
+    /** Owner: live head look (deg), per frame. */
+    public void ownLook(float yaw, float pitch) {
+        lookYaw = lookYawO = yaw;
+        lookPitch = lookPitchO = pitch;
+    }
+
+    /** {@code out} = head look yaw, pitch (deg) off the view. */
+    public void look(float partialTick, float[] out) {
+        out[0] = Mth.lerp(partialTick, lookYawO, lookYaw);
+        out[1] = Mth.lerp(partialTick, lookPitchO, lookPitch);
     }
 
     public float bodyYaw(float partialTick) {
@@ -527,6 +553,10 @@ public final class StanceState {
         if ((u.mask & TARGETS) != 0) {
             adoptTargets(u);
         }
+        if ((u.mask & LOOK) != 0) {
+            lookYaw = u.lookYaw;
+            lookPitch = u.lookPitch;
+        }
     }
 
     private void adoptTargets(Update u) {
@@ -572,6 +602,10 @@ public final class StanceState {
             buf.writeFloat(walkSpeed);
             buf.writeByte(walkDir);
         }
+        if ((mask & LOOK) != 0) {
+            buf.writeFloat(lookYaw);
+            buf.writeFloat(lookPitch);
+        }
         buf.writeFloat(bodyYaw);
         buf.writeVarLong(stamp);
     }
@@ -597,6 +631,8 @@ public final class StanceState {
         float walkPos;
         float walkSpeed;
         int walkDir;
+        float lookYaw;
+        float lookPitch;
 
         static Update read(FriendlyByteBuf buf) {
             Update u = new Update();
@@ -622,6 +658,10 @@ public final class StanceState {
                 u.walkPos = buf.readFloat();
                 u.walkSpeed = buf.readFloat();
                 u.walkDir = buf.readByte();
+            }
+            if ((u.mask & LOOK) != 0) {
+                u.lookYaw = buf.readFloat();
+                u.lookPitch = buf.readFloat();
             }
             u.bodyYaw = buf.readFloat();
             u.stamp = buf.readVarLong();

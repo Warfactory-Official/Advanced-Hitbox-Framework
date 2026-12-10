@@ -92,21 +92,20 @@ public final class GemRenderArmorRig implements ArmorRig {
     public void pose(HumanoidModel<?> parts, NodeTable table, float[] state, int[] slots) {
         PlayerModel<?> wearer = ArmorRenderer.wearer();
         BodyMesh wide = BodyRenderer.wide();
-        if (wearer == null || wide == null) {
-            return;
+        if (wearer != null && wide != null) {
+            BodyRenderer.pose(parts, wearer, BodyRenderer.mesh(wearer));
+            write(table, state, slots, wide);
         }
-        BodyRenderer.pose(parts, wearer, BodyRenderer.mesh(wearer));
-        write(table, state, slots, wide);
-        if (FirstPersonBody.drawing()) {
+        if (FirstPersonBody.hiding()) {
             hide(parts, table, state, slots);
         }
     }
 
-    /** GemRender draws every node whatever {@code ModelPart.visible}: hidden part => node scaled to 0. */
+    /** GemRender draws every node whatever {@code ModelPart.visible}: {@link FirstPersonBody#hidden} part => node scaled to 0. */
     private static void hide(HumanoidModel<?> parts, NodeTable table, float[] state, int[] slots) {
         ModelPart[] byPart = {parts.head, parts.body, parts.leftArm, parts.rightArm, parts.leftLeg, parts.rightLeg};
         for (int i = 0; i < slots.length; i++) {
-            if (slots[i] >= 0 && !byPart[i].visible) {
+            if (slots[i] >= 0 && FirstPersonBody.hidden(byPart[i], parts)) {
                 table.setScale(state, slots[i], 0, 0, 0);
             }
         }

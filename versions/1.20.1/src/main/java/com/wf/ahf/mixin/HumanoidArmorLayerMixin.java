@@ -52,9 +52,7 @@ public abstract class HumanoidArmorLayerMixin {
 
     @Inject(method = "setPartVisibility", at = @At("RETURN"))
     private void ahf$firstPersonArms(HumanoidModel<?> model, EquipmentSlot slot, CallbackInfo ci) {
-        if (FirstPersonBody.drawing()) {
-            model.rightArm.visible = model.leftArm.visible = false;
-        }
+        FirstPersonBody.armourVisibility(model);
     }
 
     @WrapOperation(method = "renderModel(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/item/ArmorItem;Lnet/minecraft/client/model/Model;ZFFFLnet/minecraft/resources/ResourceLocation;)V",
