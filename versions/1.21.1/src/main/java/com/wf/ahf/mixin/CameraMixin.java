@@ -12,7 +12,7 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Camera position does not read {@code getEyePosition}: lean offset applied here too, + free-look neck orbit; {@link FirstPersonBody} anchor. */
+/** Camera position does not read {@code getEyePosition}: lean offset applied here too, + Arma spine / head view ({@link AhfStance#viewOffset}); {@link FirstPersonBody} anchor. */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
 
@@ -23,9 +23,10 @@ public abstract class CameraMixin {
         if (entity instanceof Player p) {
             Vec3 base = new Vec3(x, y, z);
             Vec3 off = AhfStance.eyeOffset(p, partialTick, base);
-            Vec3 look = detached ? Vec3.ZERO : AhfStance.lookOffset(p, partialTick, base.add(off));
-            original.call(camera, x + off.x + look.x, y + off.y + look.y, z + off.z + look.z);
-            FirstPersonBody.placed(camera, look);
+            AhfStance.View view = detached ? AhfStance.View.NONE : AhfStance.viewOffset(p, partialTick, base.add(off));
+            Vec3 v = view.camera();
+            original.call(camera, x + off.x + v.x, y + off.y + v.y, z + off.z + v.z);
+            FirstPersonBody.placed(camera, view.head());
             return;
         }
         original.call(camera, x, y, z);

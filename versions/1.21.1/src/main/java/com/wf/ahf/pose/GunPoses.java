@@ -40,7 +40,7 @@ public final class GunPoses {
     private static final float YAW_CLAMP = 85.0F;
     private static final double DEG = Math.PI / 180.0;
     /** Pitch carried by the waist bend; the rest by head + arms (shoulders). */
-    static final double SPINE_SHARE = 0.35;
+    public static final double SPINE_SHARE = 0.35;
     /** Lying: pitch down drawn at most this (rad): chest on the ground. */
     static final double LIE_PITCH_DOWN = Math.toRadians(20.0);
     /** Share of the eased PRONE level at each end over which the level transition clip eases in / out. */

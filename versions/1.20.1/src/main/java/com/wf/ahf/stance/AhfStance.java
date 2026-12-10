@@ -167,6 +167,40 @@ public final class AhfStance {
         return allowed >= len ? off : dir.scale(allowed);
     }
 
+    /** Neck pivot -> eye along the head's look, blocks; up = {@link StancePose#NECK_TO_EYE}. */
+    static final double EYE_FORWARD = 0.1;
+
+    /** Camera displacement off the posture eye, world: {@code camera} (clamped against colliders), its {@code head} part. */
+    public record View(Vec3 camera, Vec3 head) {
+        public static final View NONE = new View(Vec3.ZERO, Vec3.ZERO);
+    }
+
+    /**
+     * Arma first-person view, camera only (shots keep {@code getEyePosition}): neck swung about the waist by the drawn
+     * spine bend ({@link GunPoses#SPINE_SHARE} of the pitch; pose set active, STAND / KNEEL, x (1 - lie)), eye orbiting
+     * the neck by the view pitch. No pose set => none. Gap: no head look (free look) sync on 1.20.1.
+     */
+    public static View viewOffset(Player p, float partialTick, Vec3 base) {
+        float yaw = p.getViewYRot(partialTick), pitch = p.getViewXRot(partialTick);
+        Posture posture = posture(p);
+        double w = GunPoses.set(p) == null || p.isPassenger() || posture != Posture.STAND && posture != Posture.KNEEL
+                ? 0.0 : 1.0 - GunPoses.lie(p, partialTick);
+        if (w == 0.0) {
+            return View.NONE;
+        }
+        int i = posture == Posture.KNEEL ? 1 : 0;
+        double neck = StancePose.EYE_Y[i] - StancePose.NECK_TO_EYE - StancePose.WAIST_Y[i];
+        double a = GunPoses.SPINE_SHARE * pitch * Mth.DEG_TO_RAD * w;
+        Vec3 spine = Vec3.directionFromRotation(0.0F, yaw).scale(neck * Math.sin(a)).add(0.0, neck * (Math.cos(a) - 1.0), 0.0);
+        Vec3 head = eyeFromNeck(pitch, yaw).subtract(eyeFromNeck((float) ((1.0 - w) * pitch), yaw));
+        return new View(clamp(p, base, spine.add(head)), head);
+    }
+
+    private static Vec3 eyeFromNeck(float pitch, float yaw) {
+        return Vec3.directionFromRotation(pitch, yaw).scale(EYE_FORWARD)
+                .add(Vec3.directionFromRotation(pitch - 90.0F, yaw).scale(StancePose.NECK_TO_EYE));
+    }
+
     /** Leaned eye for the {@code getEyePosition} mixins. */
     public static Vec3 leanEye(Player p, Vec3 eye, float partialTick) {
         Vec3 off = eyeOffset(p, partialTick, eye);

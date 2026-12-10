@@ -1,6 +1,7 @@
 package com.wf.ahf.stance;
 
 import com.wf.ahf.hook.AhfHooks;
+import com.wf.ahf.pose.GunPoses;
 import com.wf.ahf.Ahf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -170,17 +171,35 @@ public final class AhfStance {
         return true;
     }
 
+    /** Camera displacement off the posture eye, world: {@code camera} (clamped against colliders), its {@code head} part. */
+    public record View(Vec3 camera, Vec3 head) {
+        public static final View NONE = new View(Vec3.ZERO, Vec3.ZERO);
+    }
+
     /**
-     * Free-look camera displacement, world: eye orbits the neck by {@link #headLook}, clamped against colliders; camera
-     * only (shots keep {@code getEyePosition}). ZERO without a look.
+     * Arma first-person view, camera only (shots keep {@code getEyePosition}): neck swung about the waist by the drawn
+     * spine bend ({@link GunPoses#SPINE_SHARE} of the pitch; pose set active, STAND / KNEEL, x (1 - lie)), eye orbiting
+     * the neck by the view pitch + {@link #headLook}. No pose set => head look orbit only.
      */
-    public static Vec3 lookOffset(Player p, float partialTick, Vec3 base) {
+    public static View viewOffset(Player p, float partialTick, Vec3 base) {
         float[] look = new float[2];
-        if (!headLook(p, partialTick, look)) {
-            return Vec3.ZERO;
-        }
+        headLook(p, partialTick, look);
         float yaw = p.getViewYRot(partialTick), pitch = p.getViewXRot(partialTick);
-        return clamp(p, base, eyeFromNeck(pitch + look[1], yaw + look[0]).subtract(eyeFromNeck(pitch, yaw)));
+        Posture posture = posture(p);
+        double w = GunPoses.set(p) == null || p.isPassenger() || posture != Posture.STAND && posture != Posture.KNEEL
+                ? 0.0 : 1.0 - GunPoses.lie(p, partialTick);
+        Vec3 spine = Vec3.ZERO;
+        if (w > 0.0) {
+            int i = posture == Posture.KNEEL ? 1 : 0;
+            double neck = StancePose.EYE_Y[i] - StancePose.NECK_TO_EYE - StancePose.WAIST_Y[i];
+            double a = GunPoses.SPINE_SHARE * pitch * Mth.DEG_TO_RAD * w;
+            spine = Vec3.directionFromRotation(0.0F, yaw).scale(neck * Math.sin(a)).add(0.0, neck * (Math.cos(a) - 1.0), 0.0);
+        }
+        Vec3 head = eyeFromNeck(pitch + look[1], yaw + look[0]).subtract(eyeFromNeck((float) ((1.0 - w) * pitch), yaw));
+        if (spine == Vec3.ZERO && look[0] == 0.0F && look[1] == 0.0F) {
+            return View.NONE;
+        }
+        return new View(clamp(p, base, spine.add(head)), head);
     }
 
     private static Vec3 eyeFromNeck(float pitch, float yaw) {

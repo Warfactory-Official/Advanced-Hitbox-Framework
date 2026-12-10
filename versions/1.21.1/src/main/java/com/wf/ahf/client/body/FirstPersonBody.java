@@ -48,8 +48,11 @@ public final class FirstPersonBody {
      * neck {@code 1.501} below the model origin.
      */
     private static final float EYE_Y = -(Player.DEFAULT_EYE_HEIGHT / 0.9375F - 1.501F);
-    /** Neck -> eye along the look, model units. Face plane (4 px) => shoulder tops hide the legs looking down. */
-    private static final float FACE = 6 / 16F;
+    /**
+     * Neck -> eye along the body yaw, model units. 6 px => shoulder 0.33 behind the eye, real arm reaches 0.31 out on
+     * the vanilla item ray (hand at the face); 2 px => 0.63.
+     */
+    private static final float FACE = 2 / 16F;
     /** Vanilla first-person item origin, view space ({@code ItemInHandRenderer.applyItemArmTransform}, equip 0). */
     private static final float HAND_X = 0.56F, HAND_Y = -0.52F, HAND_Z = -0.72F;
     /** Hand target distance from the shoulder / arm length. */
@@ -62,7 +65,7 @@ public final class FirstPersonBody {
 
     private static @Nullable Camera placedCamera;
     private static @Nullable Vec3 placed;
-    private static Vec3 lookOffset = Vec3.ZERO;
+    private static Vec3 headOffset = Vec3.ZERO;
     private static @Nullable Entity drawing;
     private static boolean gun;
     private static float partialTick;
@@ -84,9 +87,9 @@ public final class FirstPersonBody {
     private static final ArmSolver IK = new ArmSolver();
     private static final Vector3f EYE = new Vector3f();
     private static final Vector3f SCALE = new Vector3f();
-    /** Body yaw, horizontal, in the level pose frame; camera off it 90 -> 135 deg => 1 -> 0. */
+    /** Body yaw x face offset, horizontal, level pose frame, model units; camera off body yaw 90 -> 135 deg => x 1 -> 0. */
     private static final Vector3f FORWARD = new Vector3f();
-    /** Free-look neck orbit of the camera ({@code AhfStance.lookOffset}), level pose frame. */
+    /** Eye-about-neck part of the camera ({@code AhfStance.View#head}), level pose frame: not drawn by the body. */
     private static final Vector3f PIVOT = new Vector3f();
     /** Camera view axes (x right, y up, +z behind), level pose frame. */
     private static final Vector3f RIGHT = new Vector3f(), UP = new Vector3f(), BACK = new Vector3f();
@@ -101,13 +104,13 @@ public final class FirstPersonBody {
     }
 
     /**
-     * {@code Camera.setup}: position AHF gave it, {@code look} = its free-look part; moved later by anyone => body not
-     * drawn (eye != camera).
+     * {@code Camera.setup}: position AHF gave it, {@code head} = its eye-about-neck part; moved later by anyone => body
+     * not drawn (eye != camera).
      */
-    public static void placed(Camera camera, Vec3 look) {
+    public static void placed(Camera camera, Vec3 head) {
         placedCamera = camera;
         placed = camera.getPosition();
-        lookOffset = look;
+        headOffset = head;
         armsDrawn = false;
     }
 
@@ -133,9 +136,10 @@ public final class FirstPersonBody {
             float body = Mth.rotLerp(pt, living.yBodyRotO, living.yBodyRot);
             float off = Math.abs(Mth.wrapDegrees(camera.getYRot() - body));
             float reach = off <= 90 ? 1 : Math.max(0, Mth.cos((off - 90) * 2 * Mth.DEG_TO_RAD));
+            reach *= FACE;
             body *= Mth.DEG_TO_RAD;
             base.transformDirection(FORWARD.set(-Mth.sin(body), 0, Mth.cos(body)).mul(reach));
-            base.transformDirection(PIVOT.set((float) lookOffset.x, (float) lookOffset.y, (float) lookOffset.z));
+            base.transformDirection(PIVOT.set((float) headOffset.x, (float) headOffset.y, (float) headOffset.z));
             base.transformDirection(camera.rotation().transform(RIGHT.set(1, 0, 0)));
             base.transformDirection(camera.rotation().transform(UP.set(0, 1, 0)));
             base.transformDirection(camera.rotation().transform(BACK.set(0, 0, 1)));
@@ -193,15 +197,17 @@ public final class FirstPersonBody {
     }
 
     /**
-     * After {@code setupAnim}: whole draw shifted so the posed eye lands on the unorbited camera (pose stack origin =
-     * camera; free-look orbit {@link #PIVOT} subtracted). Eye = neck + {@link #EYE_Y} up the chest + {@link #FACE} x
-     * {@link #FORWARD}. Head pitch FORBIDDEN: looking down lifts the body 0.23. Camera-yaw direction FORBIDDEN: body
-     * orbits the camera while turning inside the planted-yaw gap; free look past 90 deg puts the eye behind the back.
+     * After {@code setupAnim}: whole draw shifted so the posed neck + {@link #EYE_Y} world up + {@link #FORWARD} lands on
+     * the camera minus its eye-about-neck part {@link #PIVOT} (pose stack origin = camera): the drawn spine bend carries
+     * the camera's spine part. Head pitch in the pin FORBIDDEN (fixed camera: looking down lifted the body 0.23).
+     * Camera-yaw direction FORBIDDEN: body orbits the camera while turning inside the planted-yaw gap; free look past
+     * 90 deg puts the eye behind the back.
      */
     public static void align(LivingEntity e, PlayerModel<?> model, PoseStack pose) {
         Matrix4f m = pose.last().pose();
-        m.mul(BodyRenderer.neckFrame(model, NECK), NECK).transformPosition(EYE.set(0, EYE_Y, 0));
-        EYE.fma(FACE * m.getScale(SCALE).x, FORWARD).add(PIVOT);
+        m.mul(BodyRenderer.neckFrame(model, NECK), NECK).transformPosition(EYE.set(0, 0, 0));
+        float scale = m.getScale(SCALE).x;
+        EYE.fma(EYE_Y * scale, DOWN).fma(scale, FORWARD).add(PIVOT);
         m.translateLocal(-EYE.x, -EYE.y, -EYE.z);
         if (!gun && e instanceof Player p) {
             armsDrawn = true;
