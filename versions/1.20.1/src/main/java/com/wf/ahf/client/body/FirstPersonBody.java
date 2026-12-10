@@ -51,10 +51,10 @@ public final class FirstPersonBody {
      */
     private static final float EYE_Y = -(Player.DEFAULT_EYE_HEIGHT / 0.9375F - 1.501F);
     /**
-     * Neck -> eye along the body yaw, model units. 6 px => shoulder 0.33 behind the eye, real arm reaches 0.31 out on
-     * the vanilla item ray (hand at the face); 2 px => 0.63.
+     * Neck -> eye along the body yaw, model units: shoulder 0.33 behind the eye. 2 px => shoulders under the eye looking
+     * down. Shadow + sprint dust follow the drawn body ({@code DrawnOffset}), not this.
      */
-    private static final float FACE = 2 / 16F;
+    private static final float FACE = 6 / 16F;
     /** Hand target distance from the shoulder / arm length. */
     private static final float REACH = 0.95F;
     /** Right fist, {@code PlayerRenderer.renderHand} space: arm pivot (-5, 2) + cube bottom centre (-1, 10); x by side. */
@@ -97,6 +97,9 @@ public final class FirstPersonBody {
     private static final Vector3f SHOULDER = new Vector3f();
     private static final Vector3f TARGET = new Vector3f();
     private static final Vector3f POLE = new Vector3f();
+    /** Gun body shoulders this frame, camera space (x right, y up, +z behind), blocks; valid while {@link #shoulderAt} == {@link #placed}. */
+    private static final Vector3f[] SHOULDERS = {new Vector3f(), new Vector3f()};
+    private static @Nullable Vec3 shoulderAt;
 
     private FirstPersonBody() {
     }
@@ -207,6 +210,9 @@ public final class FirstPersonBody {
         float scale = m.getScale(SCALE).x;
         EYE.fma(EYE_Y * scale, DOWN).fma(scale, FORWARD).add(PIVOT);
         m.translateLocal(-EYE.x, -EYE.y, -EYE.z);
+        if (gun && e == Minecraft.getInstance().player) {
+            shoulders(model, m);
+        }
         if (!gun && e == Minecraft.getInstance().player) {
             armsDrawn = true;
             capturing = true;
@@ -266,6 +272,30 @@ public final class FirstPersonBody {
         LOWER.mulLocal(WAIST);
         ArmSolver.partFrames(lm, UPPER, LOWER, UPPER, LOWER);
         AhfBody.overrideArm(side, UPPER, LOWER);
+    }
+
+    private static void shoulders(PlayerModel<?> model, Matrix4f m) {
+        WAIST_STACK.setIdentity();
+        BodyRenderer.handPre(model, ((BodyRenderer.SlimArms) model).ahf$slim(), WAIST_STACK);
+        WAIST.set(WAIST_STACK.last().pose());
+        for (HumanoidArm side : HumanoidArm.values()) {
+            ModelPart arm = side == HumanoidArm.LEFT ? model.leftArm : model.rightArm;
+            m.transformPosition(WAIST.transformPosition(SHOULDER.set(arm.x / 16, arm.y / 16, arm.z / 16)));
+            SHOULDERS[side.ordinal()].set(SHOULDER.dot(RIGHT), SHOULDER.dot(UP), SHOULDER.dot(BACK));
+        }
+        shoulderAt = placed;
+    }
+
+    /**
+     * Shoulder of the drawn gun body ({@code left} side) this frame, camera space (x right, y up, +z behind), blocks.
+     * False: no gun body drawn for the current camera placement.
+     */
+    public static boolean shoulder(boolean left, Vector3f out) {
+        if (shoulderAt == null || shoulderAt != placed) {
+            return false;
+        }
+        out.set(SHOULDERS[(left ? HumanoidArm.LEFT : HumanoidArm.RIGHT).ordinal()]);
+        return true;
     }
 
     /** Vanilla first-person arm draw skipped: real arms drawn in the level. */
