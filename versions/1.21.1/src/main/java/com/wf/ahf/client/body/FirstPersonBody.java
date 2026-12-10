@@ -55,8 +55,13 @@ public final class FirstPersonBody {
      * down. Shadow + sprint dust follow the drawn body ({@code DrawnOffset}), not this.
      */
     private static final float FACE = 6 / 16F;
-    /** Hand target distance from the shoulder / arm length. */
-    private static final float REACH = 0.95F;
+    /**
+     * Right arm pivot, hand space: {@code renderPlayerArm} at rest (swing 0, equip 0) x arm pivot (-5, 2) px; x by side.
+     * Fist 1.44 out, arm 0.63.
+     */
+    private static final Vector3f HAND_SHOULDER = new Vector3f(0.504F, -0.819F, -0.663F);
+    /** {@code GameRenderer.renderItemInHand}: fov 70 regardless of the setting. */
+    private static final float HAND_TAN = (float) Math.tan(35 * Mth.DEG_TO_RAD);
     /** Right fist, {@code PlayerRenderer.renderHand} space: arm pivot (-5, 2) + cube bottom centre (-1, 10); x by side. */
     private static final float FIST_X = -6 / 16F, FIST_Y = 12 / 16F;
 
@@ -93,7 +98,6 @@ public final class FirstPersonBody {
     /** Camera view axes (x right, y up, +z behind), level pose frame. */
     private static final Vector3f RIGHT = new Vector3f(), UP = new Vector3f(), BACK = new Vector3f();
     private static final Vector3f DOWN = new Vector3f();
-    private static final Vector3f DIR = new Vector3f();
     private static final Vector3f SHOULDER = new Vector3f();
     private static final Vector3f TARGET = new Vector3f();
     private static final Vector3f POLE = new Vector3f();
@@ -249,29 +253,35 @@ public final class FirstPersonBody {
         pose.last().pose().transformPosition(SPOT[side.ordinal()].set(x, y, 0));
     }
 
-    /** {@code side} arm solved onto the view ray of {@code spot} (same screen place), as far out as the arm reaches. */
+    /**
+     * {@code side} arm rooted at vanilla's first-person shoulder (not the drawn body's: 0.38 behind the eye, hand <= 0.18
+     * before it => arm through the face), hand on {@code spot}: vanilla's picture. Both hand space (FOV 70 fixed) ->
+     * world FOV by depth: same screen point, {@code tan 35 / tan(fov / 2)} = 1 / 1.7 deep at FOV 100.
+     */
     private static void reach(PlayerModel<?> model, Matrix4f m, HumanoidArm side, Vector3f spot) {
         boolean left = side == HumanoidArm.LEFT;
-        DIR.set(RIGHT).mul(spot.x).fma(spot.y, UP).fma(spot.z, BACK).normalize();
-        ModelPart arm = left ? model.leftArm : model.rightArm;
         boolean slim = ((BodyRenderer.SlimArms) model).ahf$slim();
         ArmSolver.Landmarks lm = ArmSolver.Landmarks.vanilla(left, slim);
         WAIST_STACK.setIdentity();
         BodyRenderer.handPre(model, slim, WAIST_STACK);
-        WAIST.set(WAIST_STACK.last().pose());
-        m.transformPosition(WAIST.transformPosition(SHOULDER.set(arm.x / 16, arm.y / 16, arm.z / 16)));
-        float length = (Vector3f.length(lm.centerX(), lm.elbowY(), lm.centerZ()) + lm.wristY() - lm.elbowY()) / 16;
-        float r = length * REACH * m.getScale(SCALE).x;
-        float b = DIR.dot(SHOULDER), disc = b * b - SHOULDER.lengthSquared() + r * r;
-        float t = disc >= 0 ? b + (float) Math.sqrt(disc) : b;
-        INV.transformPosition(TARGET.set(DIR).mul(t));
-        WAIST.invertAffine(TURN).transformPosition(TARGET);
-        IK.solve(arm.x, arm.y, arm.z, lm, TARGET,
+        WAIST.set(WAIST_STACK.last().pose()).invertAffine(TURN);
+        float depth = HAND_TAN / (float) Math.tan(Minecraft.getInstance().options.fov().get() * Mth.DEG_TO_RAD / 2);
+        level(SHOULDER.set(left ? -HAND_SHOULDER.x : HAND_SHOULDER.x, HAND_SHOULDER.y, HAND_SHOULDER.z), depth);
+        level(TARGET.set(spot), depth);
+        TURN.transformPosition(INV.transformPosition(SHOULDER)).mul(16);
+        TURN.transformPosition(INV.transformPosition(TARGET));
+        IK.solve(SHOULDER.x, SHOULDER.y, SHOULDER.z, lm, TARGET,
                 ArmSolver.hangPole(INV.transformDirection(POLE.set(DOWN)), left, TURN, POLE), UPPER, LOWER);
         UPPER.mulLocal(WAIST);
         LOWER.mulLocal(WAIST);
         ArmSolver.partFrames(lm, UPPER, LOWER, UPPER, LOWER);
         AhfBody.overrideArm(side, UPPER, LOWER);
+    }
+
+    /** Hand space -> level pass pose space, z scaled by {@code depth}. */
+    private static void level(Vector3f v, float depth) {
+        float x = v.x, y = v.y, z = v.z * depth;
+        v.set(RIGHT).mul(x).fma(y, UP).fma(z, BACK);
     }
 
     private static void shoulders(PlayerModel<?> model, Matrix4f m) {
