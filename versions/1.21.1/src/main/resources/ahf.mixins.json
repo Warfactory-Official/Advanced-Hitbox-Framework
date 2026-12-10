@@ -16,9 +16,10 @@
   "client": [
     "CameraMixin",
     "EntityRenderDispatcherShadowMixin",
-    "GameRendererFirstPersonMixin",
     "HumanoidArmorLayerInvoker",
     "HumanoidArmorLayerMixin",
+    "ItemInHandRendererFirstPersonMixin",
+    "ItemInHandRendererInvoker",
     "ItemInHandLayerPoseMixin",
     "LevelRendererFirstPersonMixin",
     "LivingEntityRendererAccessor",

@@ -1,16 +1,17 @@
 package com.wf.ahf.client.body;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.wf.ahf.config.AhfConfig;
 import com.wf.ahf.hook.AhfHooks;
 import com.wf.ahf.mixin.HumanoidArmorLayerInvoker;
 import com.wf.ahf.mixin.LivingEntityRendererAccessor;
 import com.wf.ahf.rig.ArmSolver;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.CustomHeadLayer;
 import net.minecraft.client.renderer.entity.layers.Deadmau5EarsLayer;
@@ -21,7 +22,6 @@ import net.minecraft.client.renderer.entity.layers.SpinAttackEffectLayer;
 import net.minecraft.client.renderer.entity.layers.StuckInBodyLayer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
@@ -34,15 +34,17 @@ import org.joml.Vector3f;
 
 /**
  * Own body in first person: camera entity drawn while the camera is attached and a gun is held
- * ({@link AhfHooks#isHeldGun}) or {@code rig.fullOverride} is on. Head + head-slot armour hidden; drawn eye pinned to
- * the camera. Gun: arms + held items hidden (consumer viewmodel owns them). Else: real arms reach the vanilla
- * first-person hand spot, vanilla hands skipped. Also: chestplate sleeve on the vanilla first-person hand. Render
- * thread.
+ * ({@link AhfHooks#isHeldGun}) or {@link #unarmed}. Head + head-slot armour hidden; drawn eye pinned to
+ * the camera; held-item layer hidden. Gun: arms hidden (consumer viewmodel owns them). Else: vanilla first-person
+ * items drawn, vanilla arms skipped, real arms reach the item spots of a dry run of the same frame. Also: chestplate
+ * sleeve on the vanilla first-person hand. Render thread.
  */
 public final class FirstPersonBody {
 
     /** Client config. */
     public static boolean enabled = true;
+    /** Client config: body without a gun too; independent of {@code rig.fullOverride}. */
+    public static boolean unarmed = false;
     /**
      * Neck -> eye, model units: vanilla standing pose => eye == camera. {@code PlayerRenderer.scale} 0.9375,
      * neck {@code 1.501} below the model origin.
@@ -53,15 +55,10 @@ public final class FirstPersonBody {
      * the vanilla item ray (hand at the face); 2 px => 0.63.
      */
     private static final float FACE = 2 / 16F;
-    /** Vanilla first-person item origin, view space ({@code ItemInHandRenderer.applyItemArmTransform}, equip 0). */
-    private static final float HAND_X = 0.56F, HAND_Y = -0.52F, HAND_Z = -0.72F;
     /** Hand target distance from the shoulder / arm length. */
     private static final float REACH = 0.95F;
-    /**
-     * Fist in arm part space as the item layer places it ({@code ItemInHandLayer}: {@code Rx(-90) Ry(180)
-     * T(sx/16, 0.125, -0.625)}), x by the arm side.
-     */
-    private static final float FIST_X = -1 / 16F, FIST_Y = 0.625F, FIST_Z = -0.125F;
+    /** Right fist, {@code PlayerRenderer.renderHand} space: arm pivot (-5, 2) + cube bottom centre (-1, 10); x by side. */
+    private static final float FIST_X = -6 / 16F, FIST_Y = 12 / 16F;
 
     private static @Nullable Camera placedCamera;
     private static @Nullable Vec3 placed;
@@ -69,8 +66,10 @@ public final class FirstPersonBody {
     private static @Nullable Entity drawing;
     private static boolean gun;
     private static float partialTick;
-    /** Level pass drew real arms => vanilla first-person hands skipped this frame. */
+    /** Level pass drew real arms => vanilla first-person arms skipped this frame. */
     private static boolean armsDrawn;
+    /** {@link FirstPersonHands#dryRun} in progress: draws cancelled, hand spots recorded. */
+    private static boolean capturing;
     /** Vanilla first-person hand pass drawing the chestplate sleeve of this arm. */
     private static @Nullable HumanoidArm handPass;
 
@@ -80,8 +79,8 @@ public final class FirstPersonBody {
     private static final Matrix4f TURN = new Matrix4f();
     private static final Matrix4f UPPER = new Matrix4f();
     private static final Matrix4f LOWER = new Matrix4f();
-    /** Held item frame per arm: forearm rotation, fist at the solved hand, scaled to the vanilla screen size. */
-    private static final Matrix4f[] HAND = {new Matrix4f(), new Matrix4f()};
+    /** Vanilla first-person hand spot per arm, view space; valid while {@link #HELD}. */
+    private static final Vector3f[] SPOT = {new Vector3f(), new Vector3f()};
     private static final boolean[] HELD = new boolean[2];
     private static final PoseStack WAIST_STACK = new PoseStack();
     private static final ArmSolver IK = new ArmSolver();
@@ -98,7 +97,6 @@ public final class FirstPersonBody {
     private static final Vector3f SHOULDER = new Vector3f();
     private static final Vector3f TARGET = new Vector3f();
     private static final Vector3f POLE = new Vector3f();
-    private static final Vector3f FIST = new Vector3f();
 
     private FirstPersonBody() {
     }
@@ -122,7 +120,7 @@ public final class FirstPersonBody {
     public static boolean shows(Camera camera) {
         return enabled && camera == placedCamera && camera.getPosition() == placed
                 && camera.getEntity() instanceof AbstractClientPlayer p && !p.isSpectator()
-                && (gun(p) || AhfConfig.fullOverride(true));
+                && (gun(p) || unarmed);
     }
 
     /** Level pass, around each entity draw; {@code level} = pass pose stack (camera origin). */
@@ -191,7 +189,7 @@ public final class FirstPersonBody {
     }
 
     public static boolean hidesLayer(RenderLayer<?, ?> layer) {
-        return gun && layer instanceof ItemInHandLayer || layer instanceof CustomHeadLayer
+        return (gun || armsDrawn) && layer instanceof ItemInHandLayer || layer instanceof CustomHeadLayer
                 || layer instanceof Deadmau5EarsLayer || layer instanceof StuckInBodyLayer
                 || layer instanceof SpinAttackEffectLayer;
     }
@@ -209,34 +207,46 @@ public final class FirstPersonBody {
         float scale = m.getScale(SCALE).x;
         EYE.fma(EYE_Y * scale, DOWN).fma(scale, FORWARD).add(PIVOT);
         m.translateLocal(-EYE.x, -EYE.y, -EYE.z);
-        if (!gun && e instanceof Player p) {
+        if (!gun && e == Minecraft.getInstance().player) {
             armsDrawn = true;
+            capturing = true;
+            try {
+                FirstPersonHands.dryRun((LocalPlayer) e, partialTick);
+            } finally {
+                capturing = false;
+            }
             m.invertAffine(INV);
-            HumanoidArm main = p.getMainArm();
-            reach(p, model, m, main);
-            if (!p.getOffhandItem().isEmpty()) {
-                reach(p, model, m, main.getOpposite());
+            for (HumanoidArm side : HumanoidArm.values()) {
+                if (HELD[side.ordinal()]) {
+                    reach(model, m, side, SPOT[side.ordinal()]);
+                }
             }
         }
     }
 
-    /**
-     * {@code side} arm solved onto the view ray of the vanilla first-person item spot (same screen place), as far out
-     * as the arm reaches; vanilla swing offsets added. Frames -> {@link AhfBody#overrideArm} + {@link #HAND}: item
-     * scaled about the fist by reached / vanilla distance (unscaled at ~0.3 of vanilla's distance: item ~3x on screen).
-     */
-    private static void reach(Player p, PlayerModel<?> model, Matrix4f m, HumanoidArm side) {
+    public static boolean capturing() {
+        return capturing;
+    }
+
+    /** Dry run {@code ItemInHandRenderer.renderItem}: item origin = hand spot. */
+    public static void captureItem(boolean left, PoseStack pose) {
+        capture(left ? HumanoidArm.LEFT : HumanoidArm.RIGHT, pose, 0, 0);
+    }
+
+    /** Dry run vanilla arm draw ({@code renderRightHand} / {@code renderLeftHand}): fist = hand spot. */
+    public static void captureArm(HumanoidArm side, PoseStack pose) {
+        capture(side, pose, side == HumanoidArm.LEFT ? -FIST_X : FIST_X, FIST_Y);
+    }
+
+    private static void capture(HumanoidArm side, PoseStack pose, float x, float y) {
+        HELD[side.ordinal()] = true;
+        pose.last().pose().transformPosition(SPOT[side.ordinal()].set(x, y, 0));
+    }
+
+    /** {@code side} arm solved onto the view ray of {@code spot} (same screen place), as far out as the arm reaches. */
+    private static void reach(PlayerModel<?> model, Matrix4f m, HumanoidArm side, Vector3f spot) {
         boolean left = side == HumanoidArm.LEFT;
-        float sx = left ? -1 : 1;
-        float x = HAND_X * sx, y = HAND_Y, z = HAND_Z;
-        InteractionHand swung = p.swingingArm;
-        if (swung != null && (swung == InteractionHand.MAIN_HAND ? p.getMainArm() : p.getMainArm().getOpposite()) == side) {
-            float f = p.getAttackAnim(partialTick), r = Mth.sqrt(f);
-            x += sx * -0.4F * Mth.sin(r * Mth.PI);
-            y += 0.2F * Mth.sin(r * Mth.TWO_PI);
-            z += -0.2F * Mth.sin(f * Mth.PI);
-        }
-        DIR.set(RIGHT).mul(x).fma(y, UP).fma(z, BACK).normalize();
+        DIR.set(RIGHT).mul(spot.x).fma(spot.y, UP).fma(spot.z, BACK).normalize();
         ModelPart arm = left ? model.leftArm : model.rightArm;
         boolean slim = ((BodyRenderer.SlimArms) model).ahf$slim();
         ArmSolver.Landmarks lm = ArmSolver.Landmarks.vanilla(left, slim);
@@ -249,7 +259,6 @@ public final class FirstPersonBody {
         float b = DIR.dot(SHOULDER), disc = b * b - SHOULDER.lengthSquared() + r * r;
         float t = disc >= 0 ? b + (float) Math.sqrt(disc) : b;
         INV.transformPosition(TARGET.set(DIR).mul(t));
-        FIST.set(TARGET);
         WAIST.invertAffine(TURN).transformPosition(TARGET);
         IK.solve(arm.x, arm.y, arm.z, lm, TARGET,
                 ArmSolver.hangPole(INV.transformDirection(POLE.set(DOWN)), left, TURN, POLE), UPPER, LOWER);
@@ -257,24 +266,10 @@ public final class FirstPersonBody {
         LOWER.mulLocal(WAIST);
         ArmSolver.partFrames(lm, UPPER, LOWER, UPPER, LOWER);
         AhfBody.overrideArm(side, UPPER, LOWER);
-        float k = t / Vector3f.length(x, y, z);
-        Matrix4f hand = HAND[side.ordinal()].set3x3(LOWER).setTranslation(0, 0, 0);
-        hand.transformDirection(SHOULDER.set(FIST_X * sx, FIST_Y, FIST_Z)).mul(-k).add(FIST);
-        hand.setTranslation(SHOULDER).scale(k);
-        HELD[side.ordinal()] = true;
     }
 
-    /** {@code translateToHand} HEAD: solved forearm frame of the first-person body; false => vanilla. */
-    public static boolean hand(HumanoidArm side, PoseStack stack) {
-        if (drawing == null || gun || !HELD[side.ordinal()]) {
-            return false;
-        }
-        stack.mulPoseMatrix(HAND[side.ordinal()]);
-        return true;
-    }
-
-    /** {@code GameRenderer.renderItemInHand} HEAD: true => skipped (real arms drawn in the level). */
-    public static boolean skipHands() {
+    /** Vanilla first-person arm draw skipped: real arms drawn in the level. */
+    public static boolean skipArms() {
         return armsDrawn;
     }
 
