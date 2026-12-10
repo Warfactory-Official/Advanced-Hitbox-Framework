@@ -5,6 +5,7 @@ import com.wf.ahf.pose.PoseLibrary;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import com.wf.ahf.client.AhfClientConfig;
 import com.wf.ahf.client.AhfKeybinds;
 import com.wf.ahf.config.AhfConfig;
 import com.wf.ahf.config.AhfConfigSpec;
@@ -46,6 +47,8 @@ public final class AhfNeoForge {
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
             modBus.addListener(AhfKeybinds::onRegisterKeyMappings);
+            modContainer.registerConfig(ModConfig.Type.CLIENT, AhfClientConfig.SPEC);
+            modBus.addListener(AhfClientConfig::onConfig);
         }
     }
 

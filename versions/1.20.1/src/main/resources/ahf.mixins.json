@@ -18,8 +18,11 @@
     "CameraMixin",
     "HumanoidArmorLayerMixin",
     "ItemInHandLayerPoseMixin",
+    "LevelRendererFirstPersonMixin",
+    "LivingEntityRendererFirstPersonMixin",
     "PlayerModelMixin",
     "PlayerModelRigPoseMixin",
+    "PlayerRendererFirstPersonMixin",
     "PlayerRendererRigPoseMixin",
     "PlayerRendererTiltMixin",
     "PlayerRendererWholeMixin"

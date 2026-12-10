@@ -1,5 +1,6 @@
 package com.wf.ahf;
 
+import com.wf.ahf.client.AhfClientConfig;
 import com.wf.ahf.client.AhfKeybinds;
 import com.wf.ahf.compat.tacz.TaczCompat;
 import com.wf.ahf.compat.tacz.TaczGunState;
@@ -53,6 +54,8 @@ public final class AhfForge {
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
             modBus.addListener(AhfKeybinds::onRegisterKeyMappings);
+            context.registerConfig(ModConfig.Type.CLIENT, AhfClientConfig.SPEC);
+            modBus.addListener(AhfClientConfig::onConfig);
         }
     }
 

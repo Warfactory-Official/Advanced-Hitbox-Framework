@@ -280,6 +280,27 @@ public final class BodyRenderer {
                 posed ? null : AhfBody.legOverride(HumanoidArm.LEFT), false);
     }
 
+    private static final Matrix4f HEAD_BODY = new Matrix4f();
+    private static final Matrix4f HEAD_UPPER = new Matrix4f();
+    private static final Matrix4f HEAD_LOWER = new Matrix4f();
+
+    /**
+     * {@link #FRAME} of {@link Joint#HEAD} without the head's own rotation, for {@code model}'s current parts + bends,
+     * into {@code out}; {@link #pose} memo untouched (limb overrides may still change before the draw).
+     */
+    public static Matrix4f neckFrame(PlayerModel<?> model, Matrix4f out) {
+        out.translation(model.head.x / 16, model.head.y / 16, model.head.z / 16);
+        BodyMesh mesh = mesh(model);
+        if (mesh == null) {
+            return out;
+        }
+        Arrays.fill(BEND, 0);
+        bends(model, BEND);
+        transform(model.body, HEAD_BODY);
+        bent(HEAD_BODY, mesh, Joint.BODY, Joint.WAIST, WAIST, HEAD_UPPER, HEAD_LOWER);
+        return out.mulLocal(HEAD_BODY.invertAffine().mulLocal(HEAD_LOWER));
+    }
+
     private static void limb(ModelPart part, BodyMesh mesh, Joint rigid, Joint mid, Joint moving, int slot,
                              AhfBody.Override override, boolean upper) {
         if (override != null) {

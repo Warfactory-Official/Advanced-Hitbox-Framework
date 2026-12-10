@@ -4,6 +4,7 @@ import com.wf.ahf.body.BodyMesh;
 import com.wf.ahf.body.BodyMesh.Joint;
 import com.wf.ahf.client.body.ArmorRenderer;
 import com.wf.ahf.client.body.BodyRenderer;
+import com.wf.ahf.client.body.FirstPersonBody;
 import com.wf.gemrender.direct.ArmorRig;
 import com.wf.gemrender.direct.ArmorAppearances;
 import com.wf.gemrender.gltf.NodeTable;
@@ -11,6 +12,7 @@ import com.wf.gemrender.gltf.RigPatch;
 import com.wf.gemrender.vendor.jgltf.model.NodeModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -95,6 +97,19 @@ public final class GemRenderArmorRig implements ArmorRig {
         }
         BodyRenderer.pose(parts, wearer, BodyRenderer.mesh(wearer));
         write(table, state, slots, wide);
+        if (FirstPersonBody.drawing()) {
+            hide(parts, table, state, slots);
+        }
+    }
+
+    /** GemRender draws every node whatever {@code ModelPart.visible}: hidden part => node scaled to 0. */
+    private static void hide(HumanoidModel<?> parts, NodeTable table, float[] state, int[] slots) {
+        ModelPart[] byPart = {parts.head, parts.body, parts.leftArm, parts.rightArm, parts.leftLeg, parts.rightLeg};
+        for (int i = 0; i < slots.length; i++) {
+            if (slots[i] >= 0 && !byPart[i].visible) {
+                table.setScale(state, slots[i], 0, 0, 0);
+            }
+        }
     }
 
     /** Root nodes + split joints from {@link BodyRenderer#frame}. */

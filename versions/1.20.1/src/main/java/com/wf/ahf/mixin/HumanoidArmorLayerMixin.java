@@ -5,10 +5,13 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wf.ahf.client.body.ArmorRenderer;
+import com.wf.ahf.client.body.FirstPersonBody;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -35,6 +38,23 @@ public abstract class HumanoidArmorLayerMixin {
     private void ahf$end(PoseStack pose, MultiBufferSource buffers, int light, LivingEntity entity, float a,
                          float b, float c, float d, float e, float f, CallbackInfo ci) {
         ArmorRenderer.end();
+    }
+
+    /** {@link FirstPersonBody}: no helmet. */
+    @Inject(method = "renderArmorPiece(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;ILnet/minecraft/client/model/HumanoidModel;)V",
+            at = @At("HEAD"), cancellable = true)
+    private void ahf$firstPersonHead(PoseStack pose, MultiBufferSource buffers, LivingEntity entity, EquipmentSlot slot,
+                                     int light, HumanoidModel<?> model, CallbackInfo ci) {
+        if (slot == EquipmentSlot.HEAD && FirstPersonBody.drawing(entity)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setPartVisibility", at = @At("RETURN"))
+    private void ahf$firstPersonArms(HumanoidModel<?> model, EquipmentSlot slot, CallbackInfo ci) {
+        if (FirstPersonBody.drawing()) {
+            model.rightArm.visible = model.leftArm.visible = false;
+        }
     }
 
     @WrapOperation(method = "renderModel(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/item/ArmorItem;Lnet/minecraft/client/model/Model;ZFFFLnet/minecraft/resources/ResourceLocation;)V",
