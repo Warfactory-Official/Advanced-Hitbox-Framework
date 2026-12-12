@@ -497,7 +497,8 @@ public final class HumanoidRig {
     /**
      * Arms with an {@link AhfHooks#handTargets} target solved to it ({@link ArmSolver}, vanilla arm landmarks) =>
      * upper / forearm boxes from the solved frames. Solve = the drawn arms': in the unbent chest frame, pole
-     * {@link ArmSolver#hangPole}, frames back through {@code waist}.
+     * {@link ArmSolver#hangPole} of the look frame's down (world down: parallel to the arm looking down => flared),
+     * frames back through {@code waist}.
      */
     private static void solveArms(Player p, long tick, Part head, Part body, Part rightArm, Part leftArm,
                                   Matrix4d waist, double[][] items, double pad, LocalRig rig, double[] whole,
@@ -511,7 +512,8 @@ public final class HumanoidRig {
             return;
         }
         Matrix4f bend = frame.upper(new Matrix4f());
-        Vector3f down = frame.toModel(new Vector3f(0, -1, 0));
+        Vec3 hang = Vec3.directionFromRotation(p.getViewXRot(pt) + 90.0F, p.getViewYRot(pt));
+        Vector3f down = frame.toModel(new Vector3f((float) hang.x, (float) hang.y, (float) hang.z));
         if ((mask & 1 << HumanoidArm.RIGHT.ordinal()) != 0) {
             solveArm(rightArm, false, slim, right, bend, down, pad, rig, LocalRig.Slot.RIGHT_ARM,
                     LocalRig.Slot.RIGHT_FOREARM);
