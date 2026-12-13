@@ -33,6 +33,8 @@ public final class AhfHooks {
     private static volatile HeadTurn[] headTurn = new HeadTurn[0];
     private static volatile HeldOutline[] heldOutline = new HeldOutline[0];
     private static volatile RigPose[] rigPose = new RigPose[0];
+    @SuppressWarnings("unchecked")
+    private static volatile Predicate<Player>[] flying = new Predicate[0];
 
     private AhfHooks() {
     }
@@ -50,6 +52,27 @@ public final class AhfHooks {
     public static boolean rightShoulderOnly(ItemStack stack) {
         for (Predicate<ItemStack> p : rightShoulder) {
             if (p.test(stack)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Any registered predicate true => the player is in powered flight (a jetpack, a glider): no gait, no stance. */
+    public static synchronized void addFlying(Predicate<Player> predicate) {
+        flying = append(flying, predicate);
+    }
+
+    /** Creative flight or a registered {@link #addFlying} predicate, while off the ground. */
+    public static boolean flying(Player p) {
+        if (p.onGround()) {
+            return false;
+        }
+        if (p.getAbilities().flying) {
+            return true;
+        }
+        for (Predicate<Player> f : flying) {
+            if (f.test(p)) {
                 return true;
             }
         }

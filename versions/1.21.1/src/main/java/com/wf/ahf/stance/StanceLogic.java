@@ -1,5 +1,6 @@
 package com.wf.ahf.stance;
 
+import com.wf.ahf.hook.AhfHooks;
 import com.wf.ahf.config.AhfConfig;
 import com.wf.ahf.lagcomp.EntityHistory;
 import com.wf.ahf.mixin.PlayerInvoker;
@@ -78,7 +79,8 @@ public final class StanceLogic {
         if (s != null && s.downed) {
             return false;
         }
-        return p.isPassenger() || p.isSleeping() || p.isFallFlying() || p.isInWater() || p.getAbilities().flying;
+        return p.isPassenger() || p.isSleeping() || p.isFallFlying() || p.isInWater() || p.getAbilities().flying
+                || AhfHooks.flying(p);
     }
 
     public static EntityDimensions dimensions(Player p, Posture eff, int level) {

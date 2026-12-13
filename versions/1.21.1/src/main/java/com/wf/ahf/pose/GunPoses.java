@@ -83,7 +83,7 @@ public final class GunPoses {
                 || e.getPose() == Pose.FALL_FLYING) {
             return null;
         }
-        boolean flying = e instanceof Player p && !p.onGround() && p.getAbilities().flying;
+        boolean flying = e instanceof Player p && AhfHooks.flying(p);
         boolean aiming = set != UNARMED && AhfHooks.gunAimProgress(e) > 0.0F;
         boolean moving = !flying && limbSwingAmount > MOVING;
         boolean sprint = !flying && e.isSprinting();
