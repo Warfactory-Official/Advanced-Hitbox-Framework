@@ -12,7 +12,7 @@ public final class AhfKeybinds {
     public static final KeyMapping TOGGLE_HITBOX = new KeyMapping(
             "key.ahf.toggle_hitbox",
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_K,
+            GLFW.GLFW_KEY_UNKNOWN,
             CATEGORY);
 
     private AhfKeybinds() {
