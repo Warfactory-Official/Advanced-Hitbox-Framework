@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.wf.ahf.hook.AhfHooks;
 import com.wf.ahf.mixin.HumanoidArmorLayerInvoker;
 import com.wf.ahf.mixin.LivingEntityRendererAccessor;
+import com.wf.ahf.pose.PoseClip;
 import com.wf.ahf.rig.ArmSolver;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -70,6 +71,11 @@ public final class FirstPersonBody {
     private static Vec3 headOffset = Vec3.ZERO;
     private static @Nullable Entity drawing;
     private static boolean gun;
+    /** Weight of a {@link AhfHooks.RigPose} on the drawn body; 1 => it lies where the pose puts it, arms its own. */
+    private static double rig;
+    private static final double[][] RIG = new double[PoseClip.LEFT_LEG + 1][PoseClip.CHANNELS];
+    /** Level pass drew a body under a full {@link AhfHooks.RigPose} => no first-person hand pass this frame. */
+    private static boolean limp;
     private static float partialTick;
     /** Level pass drew real arms => vanilla first-person arms skipped this frame. */
     private static boolean armsDrawn;
@@ -116,7 +122,7 @@ public final class FirstPersonBody {
         placedCamera = camera;
         placed = camera.getPosition();
         headOffset = head;
-        armsDrawn = false;
+        armsDrawn = limp = false;
     }
 
     private static boolean gun(Player p) {
@@ -125,8 +131,9 @@ public final class FirstPersonBody {
 
     /** Attached {@code camera}'s entity drawn in the level pass. */
     public static boolean shows(Camera camera) {
-        return enabled && camera == placedCamera && camera.getPosition() == placed
+        return enabled && camera == placedCamera
                 && camera.getEntity() instanceof AbstractClientPlayer p && !p.isSpectator()
+                && (camera.getPosition() == placed || AhfHooks.rigPosed(p))
                 && (gun(p) || unarmed);
     }
 
@@ -135,7 +142,10 @@ public final class FirstPersonBody {
         drawing = e == camera.getEntity() && !camera.isDetached() ? e : null;
         if (drawing instanceof LivingEntity living) {
             Matrix4f base = level.last().pose();
-            gun = living instanceof Player p && gun(p);
+            rig = !AhfHooks.rigPosed(living) ? 0 : AhfHooks.rigPose(living, pt, Mth.lerp(pt, living.xOld, living.getX()),
+                    Mth.lerp(pt, living.yOld, living.getY()), Mth.lerp(pt, living.zOld, living.getZ()),
+                    Mth.rotLerp(pt, living.yBodyRotO, living.yBodyRot), RIG);
+            gun = rig < 1 && living instanceof Player p && gun(p);
             partialTick = pt;
             HELD[0] = HELD[1] = false;
             float body = Mth.rotLerp(pt, living.yBodyRotO, living.yBodyRot);
@@ -196,7 +206,7 @@ public final class FirstPersonBody {
     }
 
     public static boolean hidesLayer(RenderLayer<?, ?> layer) {
-        return (gun || armsDrawn) && layer instanceof ItemInHandLayer || layer instanceof CustomHeadLayer
+        return (gun || armsDrawn) && !limp && layer instanceof ItemInHandLayer || layer instanceof CustomHeadLayer
                 || layer instanceof Deadmau5EarsLayer || layer instanceof StuckInBodyLayer
                 || layer instanceof SpinAttackEffectLayer;
     }
@@ -206,13 +216,17 @@ public final class FirstPersonBody {
      * the camera minus its eye-about-neck part {@link #PIVOT} (pose stack origin = camera): the drawn spine bend carries
      * the camera's spine part. Head pitch in the pin FORBIDDEN (fixed camera: looking down lifted the body 0.23).
      * Camera-yaw direction FORBIDDEN: body orbits the camera while turning inside the planted-yaw gap; free look past
-     * 90 deg puts the eye behind the back.
+     * 90 deg puts the eye behind the back. {@link AhfHooks.RigPose} owner puts the camera on the head => no shift.
      */
     public static void align(LivingEntity e, PlayerModel<?> model, PoseStack pose) {
+        if (rig >= 1) {
+            limp = e == Minecraft.getInstance().player;
+            return;
+        }
         Matrix4f m = pose.last().pose();
         m.mul(BodyRenderer.neckFrame(model, NECK), NECK).transformPosition(EYE.set(0, 0, 0));
         float scale = m.getScale(SCALE).x;
-        EYE.fma(EYE_Y * scale, DOWN).fma(scale, FORWARD).add(PIVOT);
+        EYE.fma(EYE_Y * scale, DOWN).fma(scale, FORWARD).add(PIVOT).mul((float) (1 - rig));
         m.translateLocal(-EYE.x, -EYE.y, -EYE.z);
         if (gun && e == Minecraft.getInstance().player) {
             shoulders(model, m);
@@ -306,6 +320,11 @@ public final class FirstPersonBody {
         }
         out.set(SHOULDERS[(left ? HumanoidArm.LEFT : HumanoidArm.RIGHT).ordinal()]);
         return true;
+    }
+
+    /** First-person hand pass skipped: hands and items drawn on the body. */
+    public static boolean skipHands() {
+        return limp;
     }
 
     /** Vanilla first-person arm draw skipped: real arms drawn in the level. */

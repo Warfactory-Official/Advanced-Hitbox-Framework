@@ -18,6 +18,7 @@
   "client": [
     "CameraMixin",
     "EntityRenderDispatcherShadowMixin",
+    "GameRendererFirstPersonMixin",
     "HumanoidArmorLayerInvoker",
     "HumanoidArmorLayerMixin",
     "ItemInHandRendererFirstPersonMixin",
