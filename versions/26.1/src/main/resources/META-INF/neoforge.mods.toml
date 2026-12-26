@@ -4,6 +4,7 @@ license = "MIT"
 
 [[mods]]
 modId = "ahf"
+logoFile = "ahf_logo.png"
 version = "${version}"
 displayName = "Advanced Hitbox Framework"
 description = "Per-limb hitboxes for humanoid hit classification."
