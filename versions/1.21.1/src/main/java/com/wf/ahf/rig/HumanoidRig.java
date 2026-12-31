@@ -326,6 +326,9 @@ public final class HumanoidRig {
             stanceBone(stancePose, PoseClip.LEFT_LEG, leftLeg, v);
             stancePose.body(whole);
         }
+        if (sampler == null) {
+            lean(victim, pt, whole);
+        }
         if (sampler == null && arms) {
             double[] r = rightLeg.channels(new double[PoseClip.CHANNELS]);
             double[] l = leftLeg.channels(new double[PoseClip.CHANNELS]);
@@ -710,14 +713,60 @@ public final class HumanoidRig {
      */
     public static void plantFeet(LivingEntity e, float pt, double[] right, double[] left, double[][] carried,
                                   double[] whole) {
+        double[] f = new double[AhfHooks.Footing.VALUES];
+        double w = footing(e, pt, f);
+        if (w > 0.0) {
+            double floor = crouchDrop(e);
+            FootIk.reach(new double[][]{right, left}, new double[][]{{f[0], f[1] + floor, f[2]}, {f[3], f[4] + floor, f[5]}},
+                    w, carried, whole);
+            return;
+        }
         if (!e.onGround() || e.getVehicle() != null || e.isSwimming() || e.isFallFlying()
                 || e.getPose() == net.minecraft.world.entity.Pose.SLEEPING || e.onClimbable()
                 || GunPoses.lie(e, pt) != 0.0
                 || e instanceof Player p && AhfStance.posture(p) == Posture.DOWNED) {
             return;
         }
-        FootIk.plant(new double[][]{right, left}, carried, whole,
-                e instanceof Player && e.isCrouching() ? StancePose.CROUCH_RENDER_OFFSET : 0.0);
+        FootIk.plant(new double[][]{right, left}, carried, whole, crouchDrop(e));
+    }
+
+    private static double crouchDrop(LivingEntity e) {
+        return e instanceof Player && e.isCrouching() ? StancePose.CROUCH_RENDER_OFFSET : 0.0;
+    }
+
+    private static double footing(LivingEntity e, float pt, double[] out) {
+        if (e.getVehicle() != null || e.isSwimming() || e.isFallFlying() || e.onClimbable()
+                || e.getPose() == net.minecraft.world.entity.Pose.SLEEPING || GunPoses.lie(e, pt) != 0.0) {
+            return 0.0;
+        }
+        double w = AhfHooks.footing(e, pt, Mth.lerp(pt, e.xOld, e.getX()), Mth.lerp(pt, e.yOld, e.getY()),
+                Mth.lerp(pt, e.zOld, e.getZ()), out);
+        if (w > 0.0) {
+            // world -> render frame, R = Ry(180 - body yaw)
+            double yaw = Math.toRadians(180.0 - Mth.rotLerp(pt, e.yBodyRotO, e.yBodyRot));
+            double c = Math.cos(yaw), s = Math.sin(yaw);
+            for (int i : new int[]{0, 3}) {
+                double x = out[i], z = out[i + 2];
+                out[i] = c * x - s * z;
+                out[i + 2] = s * x + c * z;
+            }
+            double x = out[6], z = out[7];
+            out[6] = c * x - s * z;
+            out[7] = s * x + c * z;
+        }
+        return w;
+    }
+
+    /** {@link AhfHooks.Footing} lean over the whole-player channels. */
+    public static void lean(LivingEntity e, float pt, double[] whole) {
+        double[] f = new double[AhfHooks.Footing.VALUES];
+        double w = footing(e, pt, f);
+        double angle = w * Math.hypot(f[6], f[7]);
+        if (angle > 1.0e-4) {
+            Matrix3d m = new Matrix3d().rotation(angle, new Vector3d(f[7], 0.0, -f[6]).normalize())
+                    .rotateZ(whole[5]).rotateY(whole[4]).rotateX(whole[3]);
+            System.arraycopy(zyx(m), 0, whole, 3, 3);
+        }
     }
 
     /** One clip of {@code set} over {@code v} (bone order {@link PoseClip#BONES}); strides by {@code walk}. */

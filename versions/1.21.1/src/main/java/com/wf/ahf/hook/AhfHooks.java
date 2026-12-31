@@ -33,6 +33,7 @@ public final class AhfHooks {
     private static volatile HeadTurn[] headTurn = new HeadTurn[0];
     private static volatile HeldOutline[] heldOutline = new HeldOutline[0];
     private static volatile RigPose[] rigPose = new RigPose[0];
+    private static volatile Footing[] footing = new Footing[0];
     @SuppressWarnings("unchecked")
     private static volatile Predicate<Player>[] flying = new Predicate[0];
 
@@ -214,6 +215,40 @@ public final class AhfHooks {
          * @return weight over the normal pose, 0..1; 0 => {@code out} unread
          */
         double pose(LivingEntity e, float partialTick, double x, double y, double z, double bodyYaw, double[][] out);
+    }
+
+    /**
+     * Feet and lean of a body whose own animation keeps the rest (recovery steps): legs solved to the soles, whole
+     * player leant about the hips, rig and render alike. First non-zero answer wins; none while lying, riding, climbing
+     * or swimming.
+     */
+    public static synchronized void addFooting(Footing provider) {
+        footing = append(footing, provider);
+    }
+
+    /** {@link Footing#footing} of the first provider with an opinion; 0 => none. */
+    public static double footing(LivingEntity e, float partialTick, double x, double y, double z, double[] out) {
+        for (Footing f : footing) {
+            double w = f.footing(e, partialTick, x, y, z, out);
+            if (w > 0.0) {
+                return w;
+            }
+        }
+        return 0.0;
+    }
+
+    @FunctionalInterface
+    public interface Footing {
+        /** Values in {@code out}. */
+        int VALUES = 8;
+
+        /**
+         * @param x   feet position at {@code partialTick}, as the renderer's
+         * @param out right, left sole centre from that position (x, y, z each; world axes, blocks), then the lean towards
+         *            world x, z (rad)
+         * @return weight over the normal pose, 0..1; 0 => {@code out} unread
+         */
+        double footing(LivingEntity e, float partialTick, double x, double y, double z, double[] out);
     }
 
     @FunctionalInterface

@@ -20,7 +20,7 @@ fun org.gradle.api.artifacts.repositories.MavenArtifactRepository.warfactoryCred
 }
 
 group = "com.wf.ahf"
-version = "1.0.10"
+version = "1.0.11"
 
 prism {
     metadata {
@@ -91,7 +91,7 @@ prism {
                             from(components["java"])
                             groupId = "com.wf.ahf"
                             artifactId = "ahf-1.20.1-forge"
-                            version = "1.0.10-SNAPSHOT"
+                            version = "1.0.11-SNAPSHOT"
                         }
                     }
                     repositories {
@@ -165,7 +165,7 @@ prism {
                             from(components["java"])
                             groupId = "com.wf.ahf"
                             artifactId = "ahf-1.21.1-neoforge"
-                            version = "1.0.10-SNAPSHOT"
+                            version = "1.0.11-SNAPSHOT"
                         }
                     }
                     repositories {
@@ -237,7 +237,7 @@ prism {
                             from(components["java"])
                             groupId = "com.wf.ahf"
                             artifactId = "ahf-26.1-neoforge"
-                            version = "1.0.10-SNAPSHOT"
+                            version = "1.0.11-SNAPSHOT"
                         }
                     }
                     repositories {

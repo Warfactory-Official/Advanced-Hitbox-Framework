@@ -51,17 +51,57 @@ public final class FootIk {
         }
         double drop = need < RAMP ? need * need / (2 * RAMP) : need - RAMP / 2;
         if (drop > 1e-6) {
-            double[] d = scale(n, -Math.min(drop, MAX_DROP) / PX);
-            for (double[][] group : new double[][][]{legs, carried}) {
-                for (double[] v : group) {
-                    v[0] += d[0];
-                    v[1] += d[1];
-                    v[2] += d[2];
-                }
-            }
+            shift(new double[][][]{legs, carried}, scale(n, -Math.min(drop, MAX_DROP) / PX));
         }
         for (double[] v : legs) {
             plant(v, n, h0);
+        }
+    }
+
+    /**
+     * Soles put on {@code soles} whatever the pose does with the legs, knees forward; the body drops for a leg that is
+     * too short, up to {@link #MAX_DROP}.
+     *
+     * @param soles  right, left sole centre, {@code whole}'s frame, blocks
+     * @param weight over the posed legs, 0..1
+     */
+    public static void reach(double[][] legs, double[][] soles, double weight, double[][] carried, double[] whole) {
+        double[] rw = PoseMath.matrix(whole);
+        double[] n = {-PX * rw[3], -PX * rw[4], PX * rw[5]};
+        double[][] goals = new double[legs.length][];
+        double need = 0.0;
+        for (int i = 0; i < legs.length; i++) {
+            double[] q = mulT(rw, sub(soles[i], new double[]{whole[0], whole[1] + PIVOT_Y, whole[2]}));
+            double[] goal = {-q[0] / PX, REST_SOLE - (q[1] + PIVOT_Y) / PX, q[2] / PX};
+            double[] hip = {legs[i][0], legs[i][1], legs[i][2]};
+            double[] ankle = add(hip, foot(legs[i]), 1.0);
+            goals[i] = add(ankle, sub(goal, ankle), weight);
+            double[] line = sub(goals[i], hip);
+            double along = -dot(line, n) / PX, max = 2.0 * SEGMENT * REACH, over = dot(line, line) - max * max;
+            if (over > 0) {
+                need = Math.max(need, along - Math.sqrt(Math.max(along * along - over, 0.0)));
+            }
+        }
+        if (need > 0) {
+            shift(new double[][][]{legs, carried}, scale(n, -Math.min(need, MAX_DROP) / PX));
+        }
+        double[] ahead = {0, 0, -1};
+        for (int i = 0; i < legs.length; i++) {
+            double[] v = legs[i], r = PoseMath.matrix(v), hip = {v[0], v[1], v[2]}, thigh = {r[1], r[4], r[7]};
+            double dip = 0.0;
+            for (int pass = 0; pass < 2; pass++) {
+                dip = weight * bend(v, r, hip, thigh, ahead, sub(add(goals[i], n, dip / (PX * PX)), hip), n);
+            }
+        }
+    }
+
+    private static void shift(double[][][] groups, double[] d) {
+        for (double[][] group : groups) {
+            for (double[] v : group) {
+                v[0] += d[0];
+                v[1] += d[1];
+                v[2] += d[2];
+            }
         }
     }
 
@@ -127,32 +167,41 @@ public final class FootIk {
         double dip = 0.0;
         for (int pass = 0; pass < 2; pass++) {
             // sole centre onto the floor (tilted sole: its low edge), hip -> ankle within reach
-            double[] line = sub(add(ankle, n, -w * (height - dip) / (PX * PX)), hip);
-            double len = norm(line);
-            double max = 2.0 * SEGMENT * REACH;
-            if (len > max) {
-                line = scale(line, max / len);
-                len = max;
-            }
-            double[] side = add(pole, line, -dot(pole, line) / (len * len));
-            double sn = norm(side);
-            if (sn < 1e-6) {
-                side = add(new double[]{0, 0, -1}, line, line[2] / (len * len));
-                sn = norm(side);
-            }
-            double rise = Math.sqrt(Math.max(SEGMENT * SEGMENT - len * len / 4.0, 0.0));
-            double[] k2 = add(add(hip, line, 0.5), side, rise / sn);
-            double[] t2 = scale(sub(k2, hip), 1.0 / SEGMENT);
-            double[] s2 = scale(sub(add(hip, line, 1.0), k2), 1.0 / SEGMENT);
-            // minimal turn thigh -> t2 keeps the leg's twist
-            double[] r2 = mulM(turn(thigh, t2), r);
-            double[] sl = mulT(r2, s2);
-            PoseMath.euler(r2, v);
-            v[PoseClip.BEND] = Math.acos(clamp(sl[1]));
-            v[PoseClip.BEND_AXIS] = Math.hypot(sl[0], sl[2]) < 1e-9 ? a : Math.atan2(sl[0], sl[2]);
-            double up = dot(n, s2) / PX;
-            dip = SOLE * PX * Math.sqrt(Math.max(1.0 - up * up, 0.0));
+            dip = bend(v, r, hip, thigh, pole, sub(add(ankle, n, -w * (height - dip) / (PX * PX)), hip), n);
         }
+    }
+
+    /**
+     * Leg {@code v} posed {@code r} bent hip -> {@code line}, knee towards {@code pole}.
+     *
+     * @return depth of the tilted sole's low edge under its centre, blocks
+     */
+    private static double bend(double[] v, double[] r, double[] hip, double[] thigh, double[] pole, double[] line, double[] n) {
+        double a = v[PoseClip.BEND_AXIS];
+        double len = norm(line);
+        double max = 2.0 * SEGMENT * REACH;
+        if (len > max) {
+            line = scale(line, max / len);
+            len = max;
+        }
+        double[] side = add(pole, line, -dot(pole, line) / (len * len));
+        double sn = norm(side);
+        if (sn < 1e-6) {
+            side = add(new double[]{0, 0, -1}, line, line[2] / (len * len));
+            sn = norm(side);
+        }
+        double rise = Math.sqrt(Math.max(SEGMENT * SEGMENT - len * len / 4.0, 0.0));
+        double[] k2 = add(add(hip, line, 0.5), side, rise / sn);
+        double[] t2 = scale(sub(k2, hip), 1.0 / SEGMENT);
+        double[] s2 = scale(sub(add(hip, line, 1.0), k2), 1.0 / SEGMENT);
+        // minimal turn thigh -> t2 keeps the leg's twist
+        double[] r2 = mulM(turn(thigh, t2), r);
+        double[] sl = mulT(r2, s2);
+        PoseMath.euler(r2, v);
+        v[PoseClip.BEND] = Math.acos(clamp(sl[1]));
+        v[PoseClip.BEND_AXIS] = Math.hypot(sl[0], sl[2]) < 1e-9 ? a : Math.atan2(sl[0], sl[2]);
+        double up = dot(n, s2) / PX;
+        return SOLE * PX * Math.sqrt(Math.max(1.0 - up * up, 0.0));
     }
 
     /** Row-major rotation taking unit {@code from} onto unit {@code to} about their normal. */

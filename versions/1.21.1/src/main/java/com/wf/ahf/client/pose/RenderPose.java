@@ -46,6 +46,7 @@ public final class RenderPose {
     /** Whole-player + item channels of the frame ({@link PoseClip#BONES} order). */
     private static final double[][] WHOLE = new double[PoseClip.BONES.length][CH];
     private static final double[][] V = new double[PoseClip.BONES.length][CH];
+    private static final double[] FOOTING = new double[AhfHooks.Footing.VALUES];
     /** Parts riding {@link FootIk}'s body drop besides the legs. */
     private static final double[][] CARRIED = {V[PoseClip.HEAD], V[PoseClip.TORSO], V[PoseClip.RIGHT_ARM],
             V[PoseClip.LEFT_ARM]};
@@ -83,7 +84,7 @@ public final class RenderPose {
             track(fades[SIT], sel == null ? null : sel.set(), sel == null ? null : sel.sit());
             wholeDone = false;
         }
-        return stance != null || sel != null || fading(fades[LOWER]) || fading(fades[UPPER]);
+        return stance != null || sel != null || fading(fades[LOWER]) || fading(fades[UPPER]) || stepping(e, pt);
     }
 
     private static void track(Fade l, ResourceLocation set, String name) {
@@ -94,6 +95,10 @@ public final class RenderPose {
             l.name = name;
             l.start = now;
         }
+    }
+
+    private static boolean stepping(LivingEntity e, float pt) {
+        return AhfHooks.footing(e, pt, 0, 0, 0, FOOTING) > 0.0;
     }
 
     private static boolean fading(Fade l) {
@@ -177,6 +182,7 @@ public final class RenderPose {
             }
             stance.body(v[PoseClip.BODY]);
         }
+        HumanoidRig.lean(e, partialTick, v[PoseClip.BODY]);
     }
 
     private static void ensureWhole() {

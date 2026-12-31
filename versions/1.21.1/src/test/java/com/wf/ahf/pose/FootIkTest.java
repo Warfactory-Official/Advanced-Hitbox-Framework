@@ -91,4 +91,53 @@ class FootIkTest {
         FootIk.plant(new double[][]{v}, new double[0][], new double[PoseClip.CHANNELS], 0.125);
         assertEquals(0.125, height(v), 0.02);
     }
+
+    /** Leg end in the whole-player frame, blocks. */
+    private static double[] sole(double[] v, double[] whole) {
+        double[] a = ankle(v), r = PoseMath.matrix(whole);
+        double[] p = {-FootIk.PX * a[0], FootIk.PX * (FootIk.REST_SOLE - a[1]) - FootIk.PIVOT_Y, FootIk.PX * a[2]};
+        double[] out = new double[3];
+        for (int i = 0; i < 3; i++) {
+            out[i] = whole[i] + r[i * 3] * p[0] + r[i * 3 + 1] * p[1] + r[i * 3 + 2] * p[2];
+        }
+        out[1] += FootIk.PIVOT_Y;
+        return out;
+    }
+
+    @Test
+    void reachPutsBothSolesOnTheirSpotsUnderALeaningBody() {
+        double[] whole = new double[PoseClip.CHANNELS];
+        whole[3] = 0.2;
+        whole[4] = -0.3;
+        whole[5] = -0.15;
+        double[] right = leg(12.0, -0.8, 1.2), left = leg(12.0, 0.5, 0.0);
+        left[0] = 1.9;
+        double[] torso = new double[PoseClip.CHANNELS];
+        double[][] soles = {{0.15, 0.0, -0.36}, {-0.2, 0.1, 0.25}};
+        FootIk.reach(new double[][]{right, left}, soles, 1.0, new double[][]{torso}, whole);
+        double[][] at = {sole(right, whole), sole(left, whole)};
+        for (int i = 0; i < 2; i++) {
+            assertEquals(soles[i][0], at[i][0], 0.03);
+            assertEquals(soles[i][2], at[i][2], 0.03);
+            // Low edge of a tilted sole, not its centre.
+            assertEquals(soles[i][1] + 0.05, at[i][1], 0.06);
+        }
+        assertEquals(right[1] - 12.0, torso[1], 1e-9);
+    }
+
+    @Test
+    void reachPastTheLegDropsTheBodyNoFurtherThanTheLimit() {
+        double[] right = leg(12.0, 0.0, 0.0), torso = new double[PoseClip.CHANNELS];
+        FootIk.reach(new double[][]{right}, new double[][]{{0.1, 0.0, -2.0}}, 1.0, new double[][]{torso},
+                new double[PoseClip.CHANNELS]);
+        assertTrue(torso[1] > 0 && torso[1] <= FootIk.MAX_DROP + 1e-9, "dropped " + torso[1]);
+    }
+
+    @Test
+    void noWeightLeavesThePose() {
+        double[] v = leg(12.0, -0.4, 0.5);
+        double[] before = ankle(v);
+        FootIk.reach(new double[][]{v}, new double[][]{{0.3, 0.2, 0.3}}, 0.0, new double[0][], new double[PoseClip.CHANNELS]);
+        assertArrayEquals(before, ankle(v), 1e-6);
+    }
 }
