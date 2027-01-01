@@ -93,10 +93,12 @@ public final class StancePose {
     private double scale = 1.0;
     /** Walk speed at which a KNEEL lower clip fully replaces the kneel leg deltas. */
     static final double KNEEL_GAIT_SPEED = 0.15;
-    /** Walk speed at which STAND walking fully replaces the side step's legs (spread, turn, settle). */
+    /** Walk speed at which STAND walking fully replaces the side step's legs (spread, turn) and floor contact. */
     static final double STAND_GAIT_SPEED = 0.3;
-    /** KNEEL / STAND: weight of the walking lower layers over this pose's leg deltas, leg turn and settle. */
-    private double legGait;
+    /** KNEEL / STAND: weight of the walking legs ({@link #gaitLegs} over the lower layers) over this pose's. */
+    double legGait;
+    /** Leg deltas kept while walking: STAND level; null => none. */
+    private double @Nullable [] gaitLegs;
     /** No pose set (vanilla limb swing): arms ride the bent chest; nothing holds them level. */
     private boolean vanillaArms;
     /** DOWNED crawl input: walk speed, walk position, {@code StanceState.WALK_*}. */
@@ -148,6 +150,7 @@ public final class StancePose {
         switch (posture) {
             case STAND -> {
                 levels(height, Posture.STAND.minLevel(), StanceClips.STAND_LOW, StanceClips.STAND_MID, null);
+                gaitLegs = delta.clone();
                 step(side, StanceClips.STEP);
             }
             case KNEEL -> {
@@ -191,7 +194,7 @@ public final class StancePose {
             for (int ch = 0; ch < CH; ch++) {
                 v[ch] = PoseClip.base(bone, ch);
             }
-            addDelta(bone, 1.0, v);
+            addDelta(delta, bone, v);
             double[] f = FootIk.foot(v);
             double fx = -f[0], fy = -f[1];
             double hx = -v[0];
@@ -375,7 +378,8 @@ public final class StancePose {
             blend(PoseClip.BODY, b, w);
         }
         // world drop inside the lying tilt (rig x): rig (y, z) = g (-cos, sin), PA z = -rig z
-        double g = ground();
+        // upright walk: the gait owns the body height, FootIk the feet; contact here = the stride's swing in the body
+        double g = posture == Posture.STAND ? ground() * (1.0 - legGait * blend) : ground();
         w[1] -= g * Math.cos(tiltAngle(lie));
         w[2] -= g * Math.sin(tiltAngle(lie));
         climb(PoseClip.BODY, w);
@@ -395,7 +399,7 @@ public final class StancePose {
             w[ch] += delta[PoseClip.BODY * CH + ch];
         }
         w[0] += sway;
-        w[1] -= settle * (1.0 - legGait);
+        w[1] -= settle;
         w[5] += pelvis;
         w[4] += rollTurn;
         if (spine != 0.0) {
@@ -543,11 +547,18 @@ public final class StancePose {
         } else if (posture == Posture.DOWNED) {
             downed(bone, v);
         }
-        double w = leg ? 1.0 - legGait : 1.0;
-        addDelta(bone, w, v);
+        double[] walk = leg && legGait > 0.0 ? v.clone() : null;
+        addDelta(delta, bone, v);
         // Rz outermost: Euler z add = turn about the parent z
         if (leg) {
-            v[5] += w * legTurn[bone == PoseClip.RIGHT_LEG ? 0 : 1] - pelvis;
+            v[5] += legTurn[bone == PoseClip.RIGHT_LEG ? 0 : 1];
+            if (walk != null) {
+                if (gaitLegs != null) {
+                    addDelta(gaitLegs, bone, walk);
+                }
+                mix(walk, v, 1.0 - legGait);
+            }
+            v[5] -= pelvis;
         } else if (arm && !vanillaArms) {
             v[5] -= stepSpine;
         } else if (bone == PoseClip.HEAD) {
@@ -555,18 +566,18 @@ public final class StancePose {
         }
     }
 
-    private void addDelta(int bone, double w, double[] v) {
+    private static void addDelta(double[] delta, int bone, double[] v) {
         int o = bone * CH;
-        v[0] += w * delta[o];
-        v[1] += w * delta[o + 1];
-        v[2] += w * delta[o + 2];
+        v[0] += delta[o];
+        v[1] += delta[o + 1];
+        v[2] += delta[o + 2];
         if (delta[o + 3] != 0.0 || delta[o + 4] != 0.0 || delta[o + 5] != 0.0) {
             // Parent frame: Euler add would turn a clip's lean with the gun hold's yaw (bladed torso leans sideways).
-            eulerZYX(new Quaterniond().slerp(new Quaterniond().rotationZYX(delta[o + 5], delta[o + 4], delta[o + 3]), w)
+            eulerZYX(new Quaterniond().rotationZYX(delta[o + 5], delta[o + 4], delta[o + 3])
                     .mul(new Quaterniond().rotationZYX(v[5], v[4], v[3])), v);
         }
-        v[PoseClip.BEND_AXIS] += w * delta[o + PoseClip.BEND_AXIS];
-        v[PoseClip.BEND] += w * delta[o + PoseClip.BEND];
+        v[PoseClip.BEND_AXIS] += delta[o + PoseClip.BEND_AXIS];
+        v[PoseClip.BEND] += delta[o + PoseClip.BEND];
     }
 
     /**
@@ -596,7 +607,7 @@ public final class StancePose {
         double[] e = eye(blended(s -> s.pelvis), blended(s -> s.spine), blended(s -> HEAD_UPRIGHT * s.stepSpine),
                 eyeHeight + drop, WAIST_Y[posture == Posture.KNEEL ? 1 : 0]);
         return new Vec3(shift() + blended(s -> s.sway) + e[0],
-                e[1] - drop - blended(s -> s.settle * (1.0 - s.legGait)) - eyeHeight, 0.0);
+                e[1] - drop - blended(s -> s.settle) - eyeHeight, 0.0);
     }
 
     private double blended(ToDoubleFunction<StancePose> f) {

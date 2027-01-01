@@ -105,6 +105,22 @@ class StanceMathTest {
         }
     }
 
+    @Test
+    void walkKeepsTheLevelsLegsAndTheEyeDropsTheStep() {
+        for (int bone : new int[]{PoseClip.RIGHT_LEG, PoseClip.LEFT_LEG}) {
+            StancePose level = new StancePose(Posture.STAND, 0.0, Posture.STAND.minLevel(), 0, 0, 0, false);
+            StancePose stepped = new StancePose(Posture.STAND, 0.0, Posture.STAND.minLevel(), 1, 0, 0, false);
+            Vec3 eye = stepped.eyeOffsetLocal(STAND_EYE);
+            stepped.legGait = 1.0;
+            double[] want = {1.9, 12, 0, 0.4, 0, 0, 0, 0.2}, got = want.clone();
+            level.apply(bone, want);
+            stepped.apply(bone, got);
+            want[5] -= stepped.pelvis - level.pelvis;
+            assertArrayEquals(want, got, 1e-6, "walking legs = level over the gait, no step spread");
+            assertVec(eye, stepped.eyeOffsetLocal(STAND_EYE), "eye still when a walk starts");
+        }
+    }
+
     /** Lowest point of a pitch-bent leg (thigh, shin: 6 px each, half width 2 px), blocks; roll ignored. */
     private static double lowest(double hip, double[] v) {
         double thigh = v[3];

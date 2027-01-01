@@ -7,6 +7,7 @@ import com.wf.ahf.body.BodyMesh.Joint;
 import com.wf.ahf.body.BodyMesh.Part;
 import com.wf.gemrender.asset.GemRenderModels;
 import com.wf.gemrender.asset.ModelCache;
+import com.wf.gemrender.direct.CoveredSkins;
 import com.wf.gemrender.direct.EntityAppearance;
 import com.wf.gemrender.direct.TextureSlots;
 import com.wf.gemrender.gltf.GemRenderGltfModel;
@@ -134,7 +135,7 @@ public final class BodyRenderer {
         @Override
         public TextureSlots slots(@Nullable LivingEntity entity, EntityModel<?> model, ResourceLocation texture) {
             drawn = (PlayerModel<?>) model;
-            skin = texture;
+            skin = entity == null ? texture : CoveredSkins.of(entity, texture, ((SlimArms) drawn).ahf$slim());
             return SLOTS;
         }
     };
